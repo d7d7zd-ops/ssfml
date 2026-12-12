@@ -2,6 +2,7 @@
 const ICONS = {
   lightning: `<svg viewBox="0 0 64 64"><path d="M36 4 L14 36 H29 L24 60 L50 24 H34 Z" fill="#fff6a8" stroke="#2a4a8a" stroke-width="3.5" stroke-linejoin="round"/></svg>`,
   fireball: `<svg viewBox="0 0 64 64"><path d="M34 6 C38 18 52 22 50 40 C49 52 40 60 30 60 C18 60 12 50 14 40 C15 32 21 28 22 20 C27 26 28 30 28 34 C32 28 34 18 34 6 Z" fill="#ffd24a" stroke="#8a2a10" stroke-width="3.5" stroke-linejoin="round"/><path d="M31 34 C36 40 40 44 38 50 C36 55 26 55 24 50 C22 45 27 42 31 34 Z" fill="#fff4c0"/></svg>`,
+  gourd: `<svg viewBox="0 0 64 64"><path d="M29 6 h6 v6 h-6 z" fill="#8a6a40" stroke="#3a2010" stroke-width="2.5"/><path d="M27 12 h10 c0 4 5 6 5 12 c0 5-4 7-4 8 c6 2 12 8 12 16 c0 9-8 14-18 14 s-18-5-18-14 c0-8 6-14 12-16 c0-1-4-3-4-8 c0-6 5-8 5-12 z" fill="#ffb347" stroke="#6a3410" stroke-width="3" stroke-linejoin="round"/><path d="M24 31 h16" stroke="#c8452f" stroke-width="4" stroke-linecap="round"/><rect x="25" y="40" width="14" height="16" rx="2" fill="#f6ead0" stroke="#6a3410" stroke-width="2"/><path d="M29 45 h6 M32 43 v11 M29 50 h6" stroke="#7a2010" stroke-width="2"/></svg>`,
   sword: `<svg viewBox="0 0 64 64"><g transform="rotate(35 32 32)"><path d="M32 3 L37 12 L36 42 H28 L27 12 Z" fill="#eafcff" stroke="#1e5a6a" stroke-width="3" stroke-linejoin="round"/><rect x="21" y="41" width="22" height="5" rx="2" fill="#f2c14e" stroke="#6a4a10" stroke-width="2.5"/><rect x="29.5" y="46" width="5" height="10" fill="#7a2a2a" stroke="#3a1a1a" stroke-width="2"/><circle cx="32" cy="58" r="3.5" fill="#f2c14e" stroke="#6a4a10" stroke-width="2"/></g></svg>`,
 };
 
@@ -10,14 +11,21 @@ const wrap = (a) => ((a % 360) + 540) % 360 - 180;
 export class SkillWheel {
   constructor(el, skills, onChange) {
     this.el = el;
-    this.skills = skills;
     this.onChange = onChange;
     this.R = 64;
-    this.step = 360 / skills.length;
     this.mirror = false;
     this.slot = 42;
+    this.bind();
+    this.setSkills(skills);
+  }
+
+  /** 换角色时重建法轮（3 或 4 个法术） */
+  setSkills(skills) {
+    const el = this.el;
+    this.skills = skills;
+    this.step = 360 / skills.length;
     this.rot = this.slot;
-    this.sel = 0;
+    this.sel = -1;
     el.innerHTML = `
       <div class="wheel-base"></div>
       <div class="wheel-disk">${skills.map((s, i) => `
@@ -40,7 +48,6 @@ export class SkillWheel {
       it.style.left = `calc(50% + ${Math.sin(a) * this.R}px)`;
       it.style.top = `calc(50% - ${Math.cos(a) * this.R}px)`;
     });
-    this.bind();
     this.render(true);
   }
 
@@ -111,7 +118,7 @@ export class SkillWheel {
     this.pointer.style.transform = `rotate(${this.slot}deg)`;
     const n = this.nearest();
     if (n !== this.sel || snap) {
-      if (n !== this.sel) navigator.vibrate?.(8);
+      if (n !== this.sel && this.sel >= 0) navigator.vibrate?.(8);
       this.sel = n;
       this.items.forEach((it, i) => it.classList.toggle('on', i === n));
       const s = this.skills[n];

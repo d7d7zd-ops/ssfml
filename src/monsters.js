@@ -172,7 +172,8 @@ export class Monster {
     this.flashT = 0;
     this.spawnT = 0;
     this.knock = new THREE.Vector3();
-    this.slowT = 0;
+    this.slowT = 0; // 酒池减速
+    this.drunkT = 0; // 醉酒：受到伤害提高
 
     this.root = new THREE.Group();
     this.root.position.set(x, 0, z);
@@ -249,6 +250,7 @@ export class EnemyShot {
 
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
+const _v3 = new THREE.Vector3();
 
 export class MonsterManager {
   constructor(scene, fx, camera) {
@@ -329,7 +331,8 @@ export class MonsterManager {
   damage(m, amount, o = {}) {
     if (m.dead) return;
     const crit = Math.random() < (o.critRate ?? 0.15);
-    const dmg = Math.round(amount * (crit ? 2 : 1) * rnd(0.9, 1.1));
+    const amp = m.drunkT > 0 ? 1.3 : 1; // 醉酒易伤
+    const dmg = Math.round(amount * amp * (crit ? 2 : 1) * rnd(0.9, 1.1));
     m.hp -= dmg;
     m.flashT = 0.12;
     m.bar.visible = true;
@@ -392,7 +395,7 @@ export class MonsterManager {
         const s = m.spawnT;
         m.anim.scale.setScalar(s < 0.7 ? s / 0.7 * 1.15 : 1.15 - (s - 0.7) / 0.3 * 0.15);
       }
-      if (m.type === 'boss') this.updateBoss(m, dt, hero, heroChest);
+      if (m.type === 'boss') { this.updateBoss(m, dt, hero, heroChest); m.drunkT = Math.max(0, m.drunkT - dt); }
       else {
         // 行进
         let vz = m.speed;
@@ -405,8 +408,10 @@ export class MonsterManager {
             this.fx.spark(_v, 8, { color: 0x80ffe0, speed: 3, size: 0.35 });
           }
         }
+        const drunk = m.drunkT > 0;
+        if (m.slowT > 0) vz *= 0.35;
         p.z += vz * dt;
-        p.x += Math.sin(m.t * 1.3) * 0.25 * dt;
+        p.x += Math.sin(m.t * (drunk ? 4 : 1.3)) * (drunk ? 1.2 : 0.25) * dt;
         p.addScaledVector(m.knock, dt);
         m.knock.multiplyScalar(Math.max(0, 1 - dt * 6));
         p.x = THREE.MathUtils.clamp(p.x, -LANE - 0.6, LANE + 0.6);
@@ -421,6 +426,13 @@ export class MonsterManager {
           m.anim.position.y = 1.0 + Math.sin(m.t * 2.5) * 0.2;
           m.anim.rotation.z = Math.sin(m.t * 1.8) * 0.15;
         }
+        if (drunk) {
+          // 醉态：东倒西歪、冒酒泡
+          m.anim.rotation.z += Math.sin(m.t * 5) * 0.3;
+          if (Math.random() < dt * 6) this.fx.glow.emit(_v.set(p.x + rnd(-0.3, 0.3), m.height + 0.2, p.z), _v3.set(0, 1.2, 0), { color: 0xffc860, life: 0.7, size: 0.3, alpha: 0.8 });
+        }
+        m.slowT = Math.max(0, m.slowT - dt);
+        m.drunkT = Math.max(0, m.drunkT - dt);
         m.root.rotation.y = Math.atan2(hero.root.position.x - p.x, hero.root.position.z - p.z) * 0.6;
         // 触及防线
         if (p.z >= DEF_LINE) {

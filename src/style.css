@@ -31,6 +31,8 @@ html, body {
 }
 .dmg.thunder { color: #d8f2ff; -webkit-text-stroke-color: #1a4a8a; }
 .dmg.fire { color: #ffd04a; -webkit-text-stroke-color: #8a2a00; }
+.dmg.wine { color: #ffd080; -webkit-text-stroke-color: #6a3410; }
+.dmg.drunk { color: #ffb347; -webkit-text-stroke-color: #6a2a10; font-family: var(--kai); font-style: normal; }
 .dmg.sword { color: #c8fff4; -webkit-text-stroke-color: #0a5a5a; }
 .dmg.crit { font-size: 30px; color: #ff4a3a; -webkit-text-stroke: 2px #fff3c0; }
 .dmg.hurt { color: #ff4040; -webkit-text-stroke-color: #3a0000; font-size: 24px; }

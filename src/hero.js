@@ -117,8 +117,36 @@ const M = {
 /** 可选角色 */
 export const HEROES = {
   female: { name: '剑仙 · 凌云', short: '凌', desc: '白衣御剑，剑心通明', color: '#3f8fd6' },
-  male: { name: '剑客 · 萧然', short: '萧', desc: '斗笠麻衣，酒壶不离手', color: '#b07a3a' },
+  male: { name: '剑客 · 萧然', short: '萧', desc: '斗笠麻衣 · 专属「醉仙壶」', color: '#b07a3a' },
 };
+
+/** 酒葫芦模型（原点在葫芦颈，壶身朝 -y） */
+export function makeGourd() {
+    const g = new THREE.Group();
+    part(new THREE.CylinderGeometry(0.035, 0.05, 0.09, 8), 0x8a6a40, { parent: g, pos: [0, 0.08, 0], outline: 0.01 }); // 塞子
+    part(new THREE.CylinderGeometry(0.05, 0.06, 0.1, 10), M.gourd, { parent: g, pos: [0, 0, 0], outline: 0.012 });
+    part(new THREE.SphereGeometry(0.12, 14, 10), M.gourd, { parent: g, pos: [0, -0.12, 0], outline: 0.02 });
+    part(new THREE.TorusGeometry(0.075, 0.022, 5, 14), M.cord, { parent: g, pos: [0, -0.22, 0], rot: [Math.PI / 2, 0, 0], outline: 0.008 });
+    part(new THREE.SphereGeometry(0.19, 16, 12), M.gourd, { parent: g, pos: [0, -0.4, 0], scale: [1, 0.95, 1], outline: 0.02 });
+    part(new THREE.SphereGeometry(0.05, 8, 6), toon(0xffe3a8), { parent: g, pos: [-0.08, -0.32, -0.13], outline: false }); // 高光
+    // 葫芦上的“酒”字签
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 80;
+    const cg = c.getContext('2d');
+    cg.fillStyle = '#f6ead0'; cg.fillRect(0, 0, 64, 80);
+    cg.strokeStyle = '#8a5a2a'; cg.lineWidth = 4; cg.strokeRect(2, 2, 60, 76);
+    cg.fillStyle = '#7a2010'; cg.font = 'bold 50px "STKaiti","KaiTi","楷体",serif';
+    cg.textAlign = 'center'; cg.textBaseline = 'middle'; cg.fillText('酒', 32, 42);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.19), new THREE.MeshBasicMaterial({ map: tex }));
+    label.position.set(0, -0.4, -0.19);
+    label.rotation.y = Math.PI;
+    g.add(label);
+    // 红绳穗
+    part(new THREE.ConeGeometry(0.035, 0.18, 6), M.cord, { parent: g, pos: [0.08, -0.3, 0.02], rot: [0, 0, 0.3], outline: false });
+  return g;
+}
 
 export class Hero {
   constructor(style = 'female') {
@@ -369,33 +397,18 @@ export class Hero {
 
   /** 左手提着的酒葫芦（握在葫芦颈） */
   buildGourd(arm) {
-    const g = new THREE.Group();
+    const g = makeGourd();
     g.position.set(0, -0.68, -0.02);
     g.scale.setScalar(1.2);
     arm.add(g);
-    part(new THREE.CylinderGeometry(0.035, 0.05, 0.09, 8), 0x8a6a40, { parent: g, pos: [0, 0.08, 0], outline: 0.01 }); // 塞子
-    part(new THREE.CylinderGeometry(0.05, 0.06, 0.1, 10), M.gourd, { parent: g, pos: [0, 0, 0], outline: 0.012 });
-    part(new THREE.SphereGeometry(0.12, 14, 10), M.gourd, { parent: g, pos: [0, -0.12, 0], outline: 0.02 });
-    part(new THREE.TorusGeometry(0.075, 0.022, 5, 14), M.cord, { parent: g, pos: [0, -0.22, 0], rot: [Math.PI / 2, 0, 0], outline: 0.008 });
-    part(new THREE.SphereGeometry(0.19, 16, 12), M.gourd, { parent: g, pos: [0, -0.4, 0], scale: [1, 0.95, 1], outline: 0.02 });
-    part(new THREE.SphereGeometry(0.05, 8, 6), toon(0xffe3a8), { parent: g, pos: [-0.08, -0.32, -0.13], outline: false }); // 高光
-    // 葫芦上的“酒”字签
-    const c = document.createElement('canvas');
-    c.width = 64; c.height = 80;
-    const cg = c.getContext('2d');
-    cg.fillStyle = '#f6ead0'; cg.fillRect(0, 0, 64, 80);
-    cg.strokeStyle = '#8a5a2a'; cg.lineWidth = 4; cg.strokeRect(2, 2, 60, 76);
-    cg.fillStyle = '#7a2010'; cg.font = 'bold 50px "STKaiti","KaiTi","楷体",serif';
-    cg.textAlign = 'center'; cg.textBaseline = 'middle'; cg.fillText('酒', 32, 42);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.19), new THREE.MeshBasicMaterial({ map: tex }));
-    label.position.set(0, -0.4, -0.19);
-    label.rotation.y = Math.PI;
-    g.add(label);
-    // 红绳穗
-    part(new THREE.ConeGeometry(0.035, 0.18, 6), M.cord, { parent: g, pos: [0.08, -0.3, 0.02], rot: [0, 0, 0.3], outline: false });
     this.gourd = g;
+  }
+
+  /** 酒壶是否在手（掷出后飞回前为 false） */
+  setGourdInHand(v) { if (this.gourd) this.gourd.visible = v; }
+
+  getGourdPos(out = new THREE.Vector3()) {
+    return (this.gourd || this.armL.userData.hand).getWorldPosition(out);
   }
 
   buildHeadMale() {
@@ -515,6 +528,7 @@ export class Hero {
     const D = 1.6; // 一口酒的时长
     const period = 6.5;
     let w = 0;
+    if (!this.gourd.visible) this.drinkT = Math.min(this.drinkT, period - 1);
     if (castK <= 0 && this.drinkT > period) {
       const u = (this.drinkT - period) / D;
       if (u >= 1) this.drinkT = 0;
@@ -550,10 +564,16 @@ export class Hero {
     if (this.castKind === 'sword' && k > 0) {
       this.armR.rotation.set(1.55 * k, 0, idleR * (1 - k) + 0.15 * k);
       this.armL.rotation.set(1.3 * k, 0, -idleR * (1 - k) - 0.2 * k);
+    } else if (this.castKind === 'gourd' && k > 0) {
+      // 左手抡壶甩出
+      const swing = Math.min(1, (0.45 - this.castT) * 5);
+      this.armL.rotation.set(2.6 * k - swing * 0.8, 0, -idleR - 0.5 * k);
+      this.armR.rotation.set(0.6 * k, 0, idleR);
     } else if (this.castKind === 'lightning' && k > 0) {
       this.armR.rotation.set(2.7 * k, 0, idleR + 0.2 * k);
       this.armL.rotation.set(0.9, 0, -idleR);
-    } else {
+    }
+    if (!(k > 0 && ['sword', 'lightning', 'gourd'].includes(this.castKind))) {
       this.armR.rotation.set(1.9 * k, 0, idleR);
       if (this.style === 'male') this.armL.rotation.set(0.15 + Math.sin(t * 2) * 0.05, 0, -idleR - 0.3);
       // 左手剑诀置于胸前

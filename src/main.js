@@ -4,7 +4,7 @@ import { World } from './world.js';
 import { Hero, HEROES } from './hero.js';
 import { FX } from './fx.js';
 import { MonsterManager, HERO_Z, DEF_LINE, SPAWN_Z, LANE } from './monsters.js';
-import { SkillSystem, SKILLS } from './skills.js';
+import { SkillSystem } from './skills.js';
 import { SkillWheel, HUD } from './ui.js';
 
 const WAVES = [
@@ -47,7 +47,8 @@ function setHero(style) {
   hero.root.position.set(0, 0, HERO_Z);
   hero.root.scale.setScalar(1.15);
   scene.add(hero.root);
-  skills.hero = hero;
+  skills.setHero(hero);
+  wheel?.setSkills(skills.list);
   const info = HEROES[style];
   document.querySelector('#hero-panel .name').textContent = info.name;
   document.querySelector('#hero-panel .portrait span').textContent = info.short;
@@ -61,9 +62,10 @@ selEl.innerHTML = Object.entries(HEROES).map(([k, h]) => `
     <span class="hc-ava">${h.short}</span><b>${h.name}</b><small>${h.desc}</small>
   </button>`).join('');
 selEl.querySelectorAll('.hero-card').forEach((b) => b.addEventListener('click', () => setHero(b.dataset.h)));
+let wheel = null;
 setHero(heroStyle);
 const hud = new HUD();
-const wheel = new SkillWheel(document.getElementById('wheel'), SKILLS, (i) => { skills.current = i; });
+wheel = new SkillWheel(document.getElementById('wheel'), skills.list, (i) => { skills.current = i; });
 
 // 防线（剑气结界）
 const barrier = new THREE.Mesh(
@@ -333,7 +335,7 @@ function frame() {
   }
   if (G.state !== 'title') {
     monsters.update(dt, scroll, hero);
-    skills.update(dt);
+    skills.update(dt, scroll);
   }
   // 剑尾粒子
   if (dt > 0 && Math.random() < 0.7) {
