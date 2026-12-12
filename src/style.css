@@ -263,3 +263,11 @@ html, body {
 }
 .hero-card b { font-size: 14px; }
 .hero-card small { font-size: 11px; color: #7a4a24; }
+
+/* ---------- 场景选择 ---------- */
+.scene-row { display: flex; align-items: center; gap: 8px; pointer-events: auto; font-weight: 900; color: #fff3c0; -webkit-text-stroke: 3px #3a1060; paint-order: stroke fill; font-size: 15px; }
+.scene-row .seg { -webkit-text-stroke: 0; }
+.scene-btn { padding: 7px 8px !important; font-size: 13px !important; }
+.row.col { flex-direction: column; align-items: stretch; gap: 6px; }
+.row.col .seg { justify-content: stretch; }
+.row.col .scene-btn { flex: 1; }

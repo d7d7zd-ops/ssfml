@@ -1,6 +1,6 @@
 // 蜀山封魔录 · demo 主循环
 import * as THREE from 'three';
-import { World } from './world.js';
+import { World, THEMES } from './world.js';
 import { Hero, HEROES } from './hero.js';
 import { FX } from './fx.js';
 import { MonsterManager, HERO_Z, DEF_LINE, SPAWN_Z, LANE } from './monsters.js';
@@ -28,7 +28,12 @@ const CAM_LOOK = new THREE.Vector3(0, 0, -5);
 camera.position.copy(CAM_POS);
 camera.lookAt(CAM_LOOK);
 
-const world = new World(scene);
+const params0 = new URLSearchParams(location.search);
+let theme = 'clouds';
+try { theme = localStorage.getItem('ssfml.scene') || 'clouds'; } catch { /* 忽略 */ }
+if (params0.get('scene')) theme = params0.get('scene');
+if (!THEMES[theme]) theme = 'clouds';
+let world = new World(scene, theme);
 const params = new URLSearchParams(location.search);
 let heroStyle = 'female';
 try { heroStyle = localStorage.getItem('ssfml.hero') || 'female'; } catch { /* 忽略 */ }
@@ -47,6 +52,7 @@ function setHero(style) {
   hero.root.position.set(0, 0, HERO_Z);
   hero.root.scale.setScalar(1.15);
   scene.add(hero.root);
+  hero.shadow.visible = !world.flying;
   skills.setHero(hero);
   wheel?.setSkills(skills.list);
   const info = HEROES[style];
@@ -64,6 +70,27 @@ selEl.innerHTML = Object.entries(HEROES).map(([k, h]) => `
 selEl.querySelectorAll('.hero-card').forEach((b) => b.addEventListener('click', () => setHero(b.dataset.h)));
 let wheel = null;
 setHero(heroStyle);
+
+/** 切换场景版本 */
+function setTheme(name) {
+  if (!THEMES[name]) return;
+  const pace = world.targetSpeed / world.baseSpeed;
+  world.dispose();
+  theme = name;
+  world = new World(scene, name);
+  world.setPace(pace);
+  world.speed = world.targetSpeed;
+  monsters.setFlying(world.flying);
+  hero.shadow.visible = !world.flying;
+  document.querySelectorAll('.scene-btn').forEach((b) => b.classList.toggle('on', b.dataset.s === name));
+  try { localStorage.setItem('ssfml.scene', name); } catch { /* 忽略 */ }
+}
+document.querySelectorAll('.scene-select').forEach((el) => {
+  el.innerHTML = Object.entries(THEMES).map(([k, t]) => `<button class="scene-btn" data-s="${k}" title="${t.desc}">${t.name}</button>`).join('');
+});
+document.querySelectorAll('.scene-btn').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.s)));
+monsters.setFlying(world.flying);
+document.querySelectorAll('.scene-btn').forEach((b) => b.classList.toggle('on', b.dataset.s === theme));
 const hud = new HUD();
 wheel = new SkillWheel(document.getElementById('wheel'), skills.list, (i) => { skills.current = i; });
 
@@ -201,11 +228,11 @@ function startWave(i) {
   const w = WAVES[i];
   hud.setWave(i + 1, WAVES.length, w.boss ? '首领：' + w.name : w.name);
   if (w.boss) {
-    world.targetSpeed = 0.25;
+    world.setPace(0.18);
     hud.showBanner('首领 · ' + w.name, w.sub, 2600);
     setTimeout(() => { if (G.state === 'play') monsters.spawn('boss', 0, -40); }, 1500);
   } else {
-    world.targetSpeed = 1.4;
+    world.setPace(1);
     world.spawnPailou();
     hud.showBanner(`第${'一二三四五六七八九十'[i]}波 · ${w.name}`, w.sub);
   }
@@ -263,7 +290,7 @@ function startGame() {
 
 function gameOver() {
   G.state = 'over';
-  world.targetSpeed = 0;
+  world.setPace(0);
   hud.showCharge(false);
   setTimeout(() => showResult(false), 900);
 }
@@ -327,7 +354,7 @@ function frame() {
 
   world.update(dt, elapsed);
   hero.update(dt);
-  const scroll = world.speed;
+  const scroll = world.playScroll;
   if (G.state === 'play') {
     G.time += dt;
     updateWaves(dt);
@@ -366,4 +393,4 @@ const _t2 = new THREE.Vector3();
 frame();
 
 // 调试入口
-window.__game = { G, monsters, skills, get hero() { return hero; }, setHero, world, startGame, startWave, camera };
+window.__game = { renderer, G, monsters, skills, get hero() { return hero; }, setHero, setTheme, get world() { return world; }, startGame, startWave, camera };

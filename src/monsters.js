@@ -156,6 +156,21 @@ function badgeTexture(n) {
 
 const modelCache = {};
 
+// 妖云坐骑（御剑飞行场景下魔怪踏云而来）
+let mountProto = null;
+function makeMount() {
+  if (!mountProto) {
+    const g = new THREE.Group();
+    const m = toon(0x9a86c0);
+    [[0, 0, 0, 0.75], [0.62, -0.05, 0.12, 0.5], [-0.62, -0.05, 0.05, 0.52], [0.2, 0.05, -0.45, 0.45], [-0.25, 0.02, 0.45, 0.45]].forEach(([x, y, z, r]) => {
+      part(new THREE.SphereGeometry(r, 12, 9), m, { parent: g, pos: [x, y, z], outline: 0.04, outlineColor: 0x4a3a6a });
+    });
+    g.scale.set(1, 0.45, 1);
+    mountProto = bake(g, { outlineColor: 0x4a3a6a });
+  }
+  return mountProto.clone();
+}
+
 export class Monster {
   constructor(type, x, z, mods = {}) {
     const d = DEFS[type];
@@ -261,6 +276,27 @@ export class MonsterManager {
     this.shots = [];
     this.boss = null;
     this.listeners = {};
+    this.flying = false;
+  }
+
+  /** 切换为踏云飞行：给魔怪加/去妖云，隐藏地面阴影 */
+  setFlying(f) {
+    this.flying = f;
+    for (const m of this.list) this.applyMount(m);
+  }
+
+  applyMount(m) {
+    const need = this.flying && m.type !== 'wisp';
+    if (need && !m.mount) {
+      m.mount = makeMount();
+      m.mount.scale.setScalar(m.def.radius * (m.type === 'boss' ? 0.95 : 1.4));
+      m.mount.position.y = m.type === 'boss' ? -0.75 : 0.05;
+      m.root.add(m.mount);
+    } else if (!need && m.mount) {
+      m.root.remove(m.mount);
+      m.mount = null;
+    }
+    m.shadow.visible = !this.flying;
   }
 
   on(ev, fn) { this.listeners[ev] = fn; }
@@ -269,6 +305,7 @@ export class MonsterManager {
   spawn(type, x, z, mods) {
     const m = new Monster(type, x, z, mods);
     this.scene.add(m.root);
+    this.applyMount(m);
     this.list.push(m);
     if (type === 'boss') {
       this.boss = m;
@@ -425,6 +462,10 @@ export class MonsterManager {
         } else {
           m.anim.position.y = 1.0 + Math.sin(m.t * 2.5) * 0.2;
           m.anim.rotation.z = Math.sin(m.t * 1.8) * 0.15;
+        }
+        if (m.mount) {
+          m.mount.position.y = 0.05 + Math.sin(m.t * 2.2) * 0.08;
+          m.mount.rotation.y += dt * 0.5;
         }
         if (drunk) {
           // 醉态：东倒西歪、冒酒泡

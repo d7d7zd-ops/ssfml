@@ -1,16 +1,17 @@
 // 场景：云海之上的蜀山山道，缓慢向前推进
 import * as THREE from 'three';
 import { toon, part, radialTexture, bake } from './toon.js';
+import { buildFlightTheme } from './themes.js';
 
 const ROAD_TILE = 13;
 const GRASS_TILE = 10;
-const CHUNK = 13; // 装饰物分块长度
-const NCHUNK = 10;
-const SPAN = CHUNK * NCHUNK; // 循环长度
-const FRONT = -105;
-const BACK = 25 + CHUNK / 2;
+export const CHUNK = 13; // 装饰物分块长度
+export const NCHUNK = 10;
+export const SPAN = CHUNK * NCHUNK; // 循环长度
+export const FRONT = -105;
+export const BACK = 25 + CHUNK / 2;
 
-function canvasTex(w, h, draw, repeat = true) {
+export function canvasTex(w, h, draw, repeat = true) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
@@ -21,7 +22,7 @@ function canvasTex(w, h, draw, repeat = true) {
   return t;
 }
 
-function rnd(a, b) { return a + Math.random() * (b - a); }
+export function rnd(a, b) { return a + Math.random() * (b - a); }
 
 function roadTexture() {
   return canvasTex(512, 512, (g, w, h) => {
@@ -105,7 +106,7 @@ function grassTexture() {
   });
 }
 
-function cloudSeaTexture() {
+export function cloudSeaTexture() {
   return canvasTex(512, 512, (g, w, h) => {
     const grd = g.createLinearGradient(0, 0, 0, h);
     grd.addColorStop(0, '#f6e7ee');
@@ -131,7 +132,7 @@ function cloudSeaTexture() {
   });
 }
 
-function roundRect(g, x, y, w, h, r) {
+export function roundRect(g, x, y, w, h, r) {
   g.beginPath();
   g.moveTo(x + r, y);
   g.arcTo(x + w, y, x + w, y + h, r);
@@ -142,7 +143,7 @@ function roundRect(g, x, y, w, h, r) {
 }
 
 // ---------- 装饰物 ----------
-function pine(s = 1) {
+export function pine(s = 1) {
   const g = new THREE.Group();
   part(new THREE.CylinderGeometry(0.18, 0.26, 1.2, 7), 0x7a4b2a, { parent: g, pos: [0, 0.6, 0] });
   const greens = [0x3f8f4f, 0x4fa35a, 0x62b866];
@@ -153,7 +154,7 @@ function pine(s = 1) {
   return g;
 }
 
-function peach(s = 1) {
+export function peach(s = 1) {
   const g = new THREE.Group();
   part(new THREE.CylinderGeometry(0.16, 0.24, 1.6, 7), 0x6b3f2a, { parent: g, pos: [0, 0.8, 0], rot: [0, 0, 0.12] });
   const pinks = [0xf7a8c4, 0xfbc4d6, 0xf28fb3];
@@ -164,7 +165,7 @@ function peach(s = 1) {
   return g;
 }
 
-function rock(s = 1, color = 0xb59a7e) {
+export function rock(s = 1, color = 0xb59a7e) {
   const g = new THREE.Group();
   part(new THREE.DodecahedronGeometry(0.8, 0), toon(color, { flatShading: true }), {
     parent: g, pos: [0, 0.35, 0], scale: [1, rnd(0.6, 1.1), rnd(0.8, 1.2)], rot: [rnd(0, 3), rnd(0, 3), 0], outline: 0.04,
@@ -201,7 +202,7 @@ function cliffChunk(side) {
   return g;
 }
 
-function cloudPuff(s = 1) {
+export function cloudPuff(s = 1) {
   const g = new THREE.Group();
   const m = toon(0xffffff, { emissive: 0xfff2f5, emissiveIntensity: 0.25 });
   [[0, 0, 0, 1.4], [1.3, -0.2, 0.3, 1.0], [-1.2, -0.25, 0.1, 1.05], [0.4, 0.5, -0.4, 0.9], [-0.5, 0.4, 0.5, 0.8]].forEach(([x, y, z, r]) => {
@@ -243,22 +244,58 @@ function pailou() {
   return g;
 }
 
+export const THEMES = {
+  road: { name: '蜀山山道', desc: '原版：云海上的石板山道' },
+  clouds: { name: '云海仙峰', desc: '石峰拔出云海，御剑穿行' },
+  valley: { name: '青峰峡谷', desc: '万丈峡谷，飞瀑长河' },
+  dusk: { name: '落霞浮岛', desc: '夕照下的浮空仙岛' },
+};
+
 export class World {
-  constructor(scene) {
+  constructor(scene, theme = 'road') {
     this.scene = scene;
-    this.speed = 1.4;
-    this.targetSpeed = 1.4;
+    this.theme = THEMES[theme] ? theme : 'road';
+    this.flying = this.theme !== 'road';
+    // 世界内所有物体都挂在 root 上，换场景时整体移除
+    this.root = new THREE.Group();
+    scene.add(this.root);
+    this.baseSpeed = this.flying ? 3.2 : 1.4;
+    this.speed = this.baseSpeed;
+    this.targetSpeed = this.baseSpeed;
     this.decos = [];
     this.floaters = [];
+    this.scrollTex = []; // [{ tex, k }] 随推进滚动的贴图
+    this.animators = []; // 每帧回调 (dt, t, d)
+    this.pailous = [];
+    if (this.flying) buildFlightTheme(this, this.theme);
+    else this.buildRoad();
+  }
 
-    scene.background = new THREE.Color(0xf3dcc8);
-    scene.fog = new THREE.Fog(0xf3dcc8, 38, 82);
+  /** 御剑飞行场景下，战斗平面上的东西不随地面后移 */
+  get playScroll() { return this.flying ? 0 : this.speed; }
+
+  setPace(k) { this.targetSpeed = this.baseSpeed * k; }
+
+  add(o) { this.root.add(o); return o; }
+
+  dispose() {
+    this.scene.remove(this.root);
+    this.root.traverse((o) => {
+      o.geometry?.dispose();
+      if (o.material && !o.material.isShaderMaterial) o.material.dispose?.();
+    });
+  }
+
+  buildRoad() {
+    this.scene.background = new THREE.Color(0xf3dcc8);
+    this.scene.fog = new THREE.Fog(0xf3dcc8, 38, 82);
+
 
     const hemi = new THREE.HemisphereLight(0xfff3e0, 0x9a7d6a, 1.4);
-    scene.add(hemi);
+    this.add(hemi);
     const sun = new THREE.DirectionalLight(0xffe6c4, 2.2);
     sun.position.set(-8, 14, 6);
-    scene.add(sun);
+    this.add(sun);
 
     // 山道
     this.roadTex = roadTexture();
@@ -266,14 +303,14 @@ export class World {
     const road = new THREE.Mesh(new THREE.PlaneGeometry(11.5, 140), new THREE.MeshLambertMaterial({ map: this.roadTex }));
     road.rotation.x = -Math.PI / 2;
     road.position.set(0, 0.01, -40);
-    scene.add(road);
+    this.add(road);
 
     this.grassTex = grassTexture();
     this.grassTex.repeat.set(26 / GRASS_TILE, 140 / GRASS_TILE);
     const grass = new THREE.Mesh(new THREE.PlaneGeometry(26, 140), new THREE.MeshLambertMaterial({ map: this.grassTex }));
     grass.rotation.x = -Math.PI / 2;
     grass.position.set(0, 0, -40);
-    scene.add(grass);
+    this.add(grass);
 
     // 云海
     this.cloudTex = cloudSeaTexture();
@@ -281,15 +318,16 @@ export class World {
     const sea = new THREE.Mesh(new THREE.PlaneGeometry(160, 200), new THREE.MeshBasicMaterial({ map: this.cloudTex, fog: true }));
     sea.rotation.x = -Math.PI / 2;
     sea.position.set(0, -6, -50);
-    scene.add(sea);
+    this.add(sea);
 
+    this.scrollTex.push({ tex: this.roadTex, k: 1 / ROAD_TILE }, { tex: this.grassTex, k: 1 / GRASS_TILE });
+    this.animators.push((dt, t, d) => { this.cloudTex.offset.y += (d * 0.4 + 0.15 * dt) / 30; });
     this.populate();
-    this.pailous = [];
   }
 
   addDeco(obj, z, list = this.decos) {
     obj.position.z = z;
-    this.scene.add(obj);
+    this.root.add(obj);
     list.push(obj);
   }
 
@@ -349,22 +387,22 @@ export class World {
   }
 
   spawnPailou() {
+    if (this.flying) return;
     const p = bake(pailou());
     // 牌坊靠近镜头时淡出，避免遮挡战场
     p.traverse((o) => {
       if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.depthWrite = true; }
     });
     p.position.z = -48;
-    this.scene.add(p);
+    this.root.add(p);
     this.pailous.push(p);
   }
 
   update(dt, t) {
     this.speed += (this.targetSpeed - this.speed) * Math.min(1, dt * 1.5);
     const d = this.speed * dt;
-    this.roadTex.offset.y += d / ROAD_TILE;
-    this.grassTex.offset.y += d / GRASS_TILE;
-    this.cloudTex.offset.y += (d * 0.4 + 0.15 * dt) / 30;
+    for (const s of this.scrollTex) s.tex.offset.y += d * s.k;
+    for (const f of this.animators) f(dt, t, d);
     for (const o of this.decos) {
       o.position.z += d;
       if (o.position.z > BACK) o.position.z -= SPAN;
@@ -372,7 +410,7 @@ export class World {
     for (const o of this.floaters) {
       o.position.z += d * o.userData.drift + 0.3 * dt;
       if (o.userData.bobPhase !== undefined) o.position.y += Math.sin(t + o.userData.bobPhase) * 0.004;
-      if (o.position.z > BACK) o.position.z -= SPAN;
+      if (o.position.z > (o.userData.back ?? BACK)) o.position.z -= o.userData.span ?? SPAN;
     }
     for (let i = this.pailous.length - 1; i >= 0; i--) {
       const p = this.pailous[i];
@@ -381,7 +419,7 @@ export class World {
       p.traverse((o) => { if (o.material) o.material.opacity = fade; });
       p.visible = fade > 0.01;
       if (p.position.z > -4) {
-        this.scene.remove(p);
+        this.root.remove(p);
         p.traverse((o) => { if (o.material) o.material.dispose(); if (o.geometry) o.geometry.dispose(); });
         this.pailous.splice(i, 1);
       }
