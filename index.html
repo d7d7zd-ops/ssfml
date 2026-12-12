@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#3a2350" />
+  <title>蜀山封魔录</title>
+  <link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game"></canvas>
+    <div id="vignette"></div>
+    <div id="flash"></div>
+    <div id="dmg-layer"></div>
+
+    <div id="hud">
+      <div id="wave-panel" class="panel">
+        <div class="wave-title">第 <b id="wave-no">1</b> / <span id="wave-total">5</span> 波</div>
+        <div class="wave-sub">⚠ <span id="wave-sub">首领：镇山魔君</span></div>
+      </div>
+      <button id="btn-settings" aria-label="设置">⚙</button>
+      <div id="progress" class="bar prog"><i></i><em id="prog-text">前行 0%</em></div>
+      <div id="yaoqi" class="bar yq"><i></i><em id="yq-text">妖气 0</em></div>
+
+      <div id="hero-panel" class="panel">
+        <div class="portrait"><span>剑</span></div>
+        <div class="info">
+          <div class="name">剑仙 · 凌云</div>
+          <div class="bar hp"><i></i><em id="hp-text">120/120</em></div>
+        </div>
+      </div>
+      <div id="kills" class="panel">斩妖 <b id="kill-no">0</b></div>
+
+      <div id="boss-bar" class="hidden">
+        <div class="boss-name">镇山魔君</div>
+        <div class="bar boss"><i></i><em id="boss-text"></em></div>
+      </div>
+      <div id="charge" class="hidden">
+        <div class="charge-title">魔焰蓄力中！快集火打断！</div>
+        <div class="bar ct"><i></i><em>蓄力</em></div>
+        <div class="bar cb"><i></i><em>打断</em></div>
+      </div>
+
+      <div id="combo"></div>
+      <div id="banner"><div class="ribbon"><span id="banner-text"></span></div><div id="banner-sub"></div></div>
+      <div id="wheel"></div>
+    </div>
+
+    <div id="screen-start" class="screen">
+      <div class="title-wrap">
+        <div class="title">蜀山封魔录</div>
+        <div class="subtitle">御剑斩妖 · 一剑封魔</div>
+      </div>
+      <div class="howto panel">
+        <div><b>左手</b> 拨动左下角法轮，切换法术</div>
+        <div><b>右手</b> 点击屏幕，对该处施法</div>
+        <div class="skills-intro">
+          <span style="color:#3a8ad6">⚡闪电术</span> 连锁弹射
+          <span style="color:#e0651e">🔥火球术</span> 范围爆炸
+          <span style="color:#1f9a8a">🗡飞剑术</span> 贯穿一线
+        </div>
+        <div class="tip">魔怪越过防线会伤及剑客；<b>威能</b>越高的魔怪伤害越大，优先斩之！</div>
+      </div>
+      <button id="btn-start" class="btn-main">御剑出发</button>
+    </div>
+
+    <div id="screen-result" class="screen hidden">
+      <div class="result panel">
+        <div class="result-title" id="result-title">封魔成功</div>
+        <div class="result-sub" id="result-sub"></div>
+        <div class="result-stats" id="result-stats"></div>
+        <button id="btn-retry" class="btn-main">再战一次</button>
+      </div>
+    </div>
+
+    <div id="settings" class="screen hidden">
+      <div class="panel settings-panel">
+        <div class="settings-title">设置</div>
+        <div class="row"><span>法轮位置</span>
+          <div class="seg" id="seg-hand"><button data-v="left">左手</button><button data-v="right">右手</button></div>
+        </div>
+        <div class="row"><span>施法模式</span>
+          <div class="seg" id="seg-mode"><button data-v="manual" class="on">手动</button><button data-v="auto" disabled>自动<small>后续开放</small></button></div>
+        </div>
+        <button id="btn-close-settings" class="btn-main small">继续</button>
+      </div>
+    </div>
+
+    <div id="rotate-tip">请竖屏游玩</div>
+  </div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

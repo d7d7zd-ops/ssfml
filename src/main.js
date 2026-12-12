@@ -1,0 +1,342 @@
+// 蜀山封魔录 · demo 主循环
+import * as THREE from 'three';
+import { World } from './world.js';
+import { Hero } from './hero.js';
+import { FX } from './fx.js';
+import { MonsterManager, HERO_Z, DEF_LINE, SPAWN_Z, LANE } from './monsters.js';
+import { SkillSystem, SKILLS } from './skills.js';
+import { SkillWheel, HUD } from './ui.js';
+
+const WAVES = [
+  { name: '山门妖踪', sub: '小妖出没，试剑一番', dur: 18, rate: 1.05, mix: { imp: 1 } },
+  { name: '幽魂夜行', sub: '幽魂会远程放妖弹，点击可击碎', dur: 22, rate: 1.0, mix: { imp: 0.65, wisp: 0.35 } },
+  { name: '山魈拦路', sub: '山魈威能高，优先斩杀', dur: 24, rate: 1.05, mix: { imp: 0.55, wisp: 0.2, brute: 0.25 } },
+  { name: '群魔乱舞', sub: '妖气冲天，稳住心神', dur: 24, rate: 0.62, mix: { imp: 0.5, wisp: 0.25, brute: 0.25 } },
+  { name: '镇山魔君', sub: '魔君蓄力时集火打断！', boss: true },
+];
+const HERO_MAX_HP = 120;
+
+const app = document.getElementById('app');
+const canvas = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 140);
+const CAM_POS = new THREE.Vector3(0, 13.5, HERO_Z + 12);
+const CAM_LOOK = new THREE.Vector3(0, 0, -5);
+camera.position.copy(CAM_POS);
+camera.lookAt(CAM_LOOK);
+
+const world = new World(scene);
+const hero = new Hero();
+hero.root.position.set(0, 0, HERO_Z);
+hero.root.scale.setScalar(1.15);
+scene.add(hero.root);
+const fx = new FX(scene, camera, document.getElementById('dmg-layer'));
+const monsters = new MonsterManager(scene, fx, camera);
+const skills = new SkillSystem(scene, fx, monsters, hero);
+const hud = new HUD();
+const wheel = new SkillWheel(document.getElementById('wheel'), SKILLS, (i) => { skills.current = i; });
+
+// 防线（剑气结界）
+const barrier = new THREE.Mesh(
+  new THREE.PlaneGeometry(11, 0.5),
+  new THREE.MeshBasicMaterial({ color: 0x8fe0ff, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }),
+);
+barrier.rotation.x = -Math.PI / 2;
+barrier.position.set(0, 0.06, DEF_LINE + 0.3);
+scene.add(barrier);
+
+// ---------------- 状态 ----------------
+const G = {
+  state: 'title', // title | play | over
+  paused: false,
+  hp: HERO_MAX_HP,
+  wave: 0,
+  waveT: 0,
+  spawnT: 0,
+  waveDone: false,
+  clearT: 0,
+  kills: 0,
+  combo: 0,
+  comboT: 0,
+  time: 0,
+  timeScale: 1,
+  slowT: 0,
+  progress: 0,
+  warnT: 0,
+};
+const PROG_TOTAL = WAVES.filter((w) => !w.boss).reduce((s, w) => s + w.dur, 0);
+
+function resize() {
+  const w = app.clientWidth, h = app.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  // 保证剑客所在深度横向可见约 15 个单位
+  const dist = CAM_POS.distanceTo(new THREE.Vector3(0, 0, HERO_Z - 4));
+  const halfW = 6.0;
+  const hf = Math.atan(halfW / dist);
+  let vf = 2 * Math.atan(Math.tan(hf) / camera.aspect);
+  vf = Math.min(vf, THREE.MathUtils.degToRad(78));
+  camera.fov = THREE.MathUtils.radToDeg(vf);
+  camera.updateProjectionMatrix();
+  fx.setScale(renderer.domElement.height / (2 * Math.tan(vf / 2)));
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---------------- 输入 ----------------
+const ray = new THREE.Raycaster();
+const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const ndc = new THREE.Vector2();
+const tapPoint = new THREE.Vector3();
+
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (G.state !== 'play' || G.paused) return;
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  if (!ray.ray.intersectPlane(ground, tapPoint)) return;
+  tapPoint.z = Math.min(tapPoint.z, DEF_LINE + 0.5);
+  tapPoint.x = THREE.MathUtils.clamp(tapPoint.x, -9, 9);
+  if (skills.cast(tapPoint)) {
+    wheel.pulse(skills.current);
+  } else {
+    fx.number(tapPoint.clone().setY(0.5), '冷却中', 'cool');
+    fx.ring(tapPoint, { color: 0x888888, from: 0.3, to: 1.0, life: 0.25, opacity: 0.6 });
+  }
+});
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+document.addEventListener('contextmenu', (e) => e.preventDefault());
+document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play') openSettings(); });
+
+// ---------------- 事件 ----------------
+function hurt(dmg, src) {
+  if (G.state !== 'play') return;
+  G.hp -= dmg;
+  hero.hit();
+  fx.shake(dmg > 15 ? 0.7 : 0.3);
+  fx.number(hero.getChestPos(new THREE.Vector3()).setY(3), '-' + dmg, 'hurt');
+  hud.flash();
+  hud.setHP(G.hp, HERO_MAX_HP);
+  navigator.vibrate?.(dmg > 15 ? 80 : 25);
+  if (G.hp <= 0) gameOver(false);
+}
+
+monsters.on('breach', (m) => hurt(m.dmg));
+monsters.on('shotHit', (s) => {
+  if (s.big) {
+    fx.spark(s.pos, 60, { color: 0xc060ff, speed: 10, size: 0.7 });
+    fx.ring(new THREE.Vector3(0, 0, HERO_Z), { color: 0xb040ff, from: 1, to: 8, life: 0.5 });
+  } else fx.spark(s.pos, 14, { color: 0xe080ff, speed: 5, size: 0.4 });
+  hurt(s.dmg);
+});
+monsters.on('kill', (m) => {
+  if (m.type === 'boss') { victory(); return; }
+  G.kills++;
+  G.combo++;
+  G.comboT = 1.6;
+  hud.setKills(G.kills);
+  hud.showCombo(G.combo);
+});
+monsters.on('bossArrive', (m) => {
+  hud.showBoss(true, m.def.name);
+  hud.setBoss(m.hp, m.maxHp);
+  fx.shake(0.8);
+  fx.ring(new THREE.Vector3(0, 0, m.root.position.z), { color: 0xa040ff, from: 2, to: 16, life: 0.8 });
+});
+monsters.on('bossEnrage', () => hud.showBanner('魔君暴怒', '攻势加快！', 1600));
+monsters.on('chargeStart', () => { hud.showCharge(true); G.warnT = 0; });
+monsters.on('chargeTick', (m, t, b) => {
+  hud.setCharge(t, b);
+  G.warnT -= G.dt;
+  if (G.warnT <= 0) {
+    G.warnT = 0.4;
+    fx.ring(new THREE.Vector3(0, 0, HERO_Z), { color: 0xff3040, from: 4.5, to: 1.5, life: 0.4, opacity: 0.8 });
+  }
+});
+monsters.on('chargeEnd', (m, broken) => {
+  hud.showCharge(false);
+  if (broken) monsters.damage(m, 150, { kind: 'big', critRate: 0 });
+});
+monsters.on('damage', (m) => { if (m.type === 'boss') hud.setBoss(m.hp, m.maxHp); });
+
+// ---------------- 流程 ----------------
+function startWave(i) {
+  G.wave = i;
+  G.waveT = 0;
+  G.spawnT = 1.2;
+  G.waveDone = false;
+  G.clearT = 0;
+  const w = WAVES[i];
+  hud.setWave(i + 1, WAVES.length, w.boss ? '首领：' + w.name : w.name);
+  if (w.boss) {
+    world.targetSpeed = 0.25;
+    hud.showBanner('首领 · ' + w.name, w.sub, 2600);
+    setTimeout(() => { if (G.state === 'play') monsters.spawn('boss', 0, -40); }, 1500);
+  } else {
+    world.targetSpeed = 1.4;
+    world.spawnPailou();
+    hud.showBanner(`第${'一二三四五六七八九十'[i]}波 · ${w.name}`, w.sub);
+  }
+}
+
+function pickType(mix) {
+  let r = Math.random();
+  for (const [k, v] of Object.entries(mix)) { r -= v; if (r <= 0) return k; }
+  return Object.keys(mix)[0];
+}
+
+function updateWaves(dt) {
+  const w = WAVES[G.wave];
+  G.waveT += dt;
+  if (w.boss) return;
+  if (G.waveT < w.dur) {
+    G.progress = (WAVES.slice(0, G.wave).reduce((s, x) => s + (x.dur || 0), 0) + G.waveT) / PROG_TOTAL;
+    G.spawnT -= dt;
+    if (G.spawnT <= 0) {
+      // 后半程刷怪加快
+      const k = G.waveT / w.dur;
+      G.spawnT = w.rate * (1.15 - k * 0.35) * (0.7 + Math.random() * 0.6);
+      const n = Math.random() < 0.18 + G.wave * 0.08 ? 2 : 1;
+      for (let j = 0; j < n; j++) {
+        monsters.spawn(pickType(w.mix), (Math.random() * 2 - 1) * LANE, SPAWN_Z + Math.random() * 4);
+      }
+    }
+  } else {
+    // 等待清场（最多 6 秒）
+    G.clearT += dt;
+    const alive = monsters.list.filter((m) => !m.dead).length;
+    if (alive === 0 || G.clearT > 6) {
+      if (G.wave + 1 < WAVES.length) {
+        if (alive === 0) { G.hp = Math.min(HERO_MAX_HP, G.hp + 10); hud.setHP(G.hp, HERO_MAX_HP); }
+        startWave(G.wave + 1);
+      }
+    }
+  }
+}
+
+function startGame() {
+  monsters.clear();
+  skills.clear();
+  fx.clear();
+  Object.assign(G, { state: 'play', paused: false, hp: HERO_MAX_HP, kills: 0, combo: 0, time: 0, timeScale: 1, slowT: 0, progress: 0 });
+  hud.setHP(G.hp, HERO_MAX_HP);
+  hud.setKills(0);
+  hud.showBoss(false);
+  hud.showCharge(false);
+  hud.setBoss(1, 1);
+  document.getElementById('screen-start').classList.add('hidden');
+  document.getElementById('screen-result').classList.add('hidden');
+  startWave(0);
+}
+
+function gameOver() {
+  G.state = 'over';
+  world.targetSpeed = 0;
+  hud.showCharge(false);
+  setTimeout(() => showResult(false), 900);
+}
+
+function victory() {
+  G.state = 'over';
+  G.slowT = 1.6;
+  hud.showCharge(false);
+  hud.showBoss(false);
+  fx.shake(1);
+  hud.showBanner('封魔成功', '魔君已伏诛', 2400);
+  setTimeout(() => showResult(true), 2200);
+}
+
+function showResult(win) {
+  const el = document.getElementById('screen-result');
+  el.classList.remove('hidden');
+  el.querySelector('.result').classList.toggle('win', win);
+  document.getElementById('result-title').textContent = win ? '封魔成功' : '剑仙力竭';
+  document.getElementById('result-sub').textContent = win ? '镇山魔君已被封印，蜀山重归清宁' : `止步于第 ${G.wave + 1} 波 · ${WAVES[G.wave].name}`;
+  const t = Math.floor(G.time);
+  document.getElementById('result-stats').innerHTML =
+    `斩妖：${G.kills}<br>用时：${Math.floor(t / 60)}分${t % 60}秒<br>剩余气血：${Math.max(0, Math.ceil(G.hp))}/${HERO_MAX_HP}`;
+}
+
+// ---------------- 设置 ----------------
+const settingsEl = document.getElementById('settings');
+function openSettings() {
+  if (G.state !== 'play') return;
+  G.paused = true;
+  settingsEl.classList.remove('hidden');
+}
+function applyHand(v) {
+  app.classList.toggle('mirror', v === 'right');
+  wheel.setMirror(v === 'right');
+  document.querySelectorAll('#seg-hand button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+  try { localStorage.setItem('ssfml.hand', v); } catch { /* 忽略 */ }
+}
+document.getElementById('btn-settings').addEventListener('click', openSettings);
+document.getElementById('btn-close-settings').addEventListener('click', () => { settingsEl.classList.add('hidden'); G.paused = false; });
+document.querySelectorAll('#seg-hand button').forEach((b) => b.addEventListener('click', () => applyHand(b.dataset.v)));
+let savedHand = 'left';
+try { savedHand = localStorage.getItem('ssfml.hand') || 'left'; } catch { /* 忽略 */ }
+applyHand(savedHand);
+
+document.getElementById('btn-start').addEventListener('click', startGame);
+document.getElementById('btn-retry').addEventListener('click', startGame);
+
+// ---------------- 主循环 ----------------
+const params = new URLSearchParams(location.search);
+const VIEW = params.get('view');
+const VIEW_ANG = +(params.get('ang') || 0);
+const clock = new THREE.Clock();
+let elapsed = 0;
+function frame() {
+  requestAnimationFrame(frame);
+  let dt = Math.min(clock.getDelta(), 0.05);
+  if (G.paused) dt = 0;
+  if (G.slowT > 0) { G.slowT -= dt; dt *= 0.3; }
+  elapsed += dt;
+  G.dt = dt;
+
+  world.update(dt, elapsed);
+  hero.update(dt);
+  const scroll = world.speed;
+  if (G.state === 'play') {
+    G.time += dt;
+    updateWaves(dt);
+    if (G.comboT > 0) { G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
+  }
+  if (G.state !== 'title') {
+    monsters.update(dt, scroll, hero);
+    skills.update(dt);
+  }
+  // 剑尾粒子
+  if (dt > 0 && Math.random() < 0.7) {
+    const p = hero.root.position;
+    fx.glow.emit(_t.set(p.x + (Math.random() - 0.5) * 0.4, hero.bob.position.y - 0.1, p.z + 1.6), _t2.set((Math.random() - 0.5) * 0.4, 0.2, 2.5),
+      { color: 0x8fe4ff, life: 0.6, size: 0.35, alpha: 0.9 });
+  }
+  fx.update(dt, scroll);
+  barrier.material.opacity = 0.35 + Math.sin(elapsed * 3) * 0.12;
+
+  hud.setProgress(G.wave >= WAVES.length - 1 ? 1 : G.progress);
+  hud.setYaoqi(monsters.totalWn(), 24);
+  wheel.updateCd(skills.cd);
+
+  if (VIEW) {
+    // 调试：角色特写
+    const a = elapsed * 0.4 + VIEW_ANG;
+    camera.position.set(Math.sin(a) * 5.5, 3.2, HERO_Z + Math.cos(a) * 5.5);
+    camera.lookAt(0, 2.0, HERO_Z);
+  } else {
+    camera.position.copy(CAM_POS).add(fx.shakeOffset);
+    camera.lookAt(_t.copy(CAM_LOOK).add(fx.shakeOffset));
+  }
+  renderer.render(scene, camera);
+}
+const _t = new THREE.Vector3();
+const _t2 = new THREE.Vector3();
+frame();
+
+// 调试入口
+window.__game = { G, monsters, skills, hero, world, startGame, startWave, camera };
