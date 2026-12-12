@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { World, THEMES } from './world.js';
 import { Hero, HEROES } from './hero.js';
 import { FX } from './fx.js';
+import { ringTexture } from './toon.js';
 import { MonsterManager, HERO_Z, DEF_LINE, SPAWN_Z, LANE } from './monsters.js';
 import { SkillSystem } from './skills.js';
 import { SkillWheel, HUD } from './ui.js';
@@ -147,22 +148,71 @@ const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const ndc = new THREE.Vector2();
 const tapPoint = new THREE.Vector3();
 
+// 按住持续施法：手指按住期间，法术一冷却完就对手指位置再次释放；拖动可移动瞄准点
+const hold = { id: null, x: 0, y: 0 };
+const aim = new THREE.Mesh(
+  new THREE.PlaneGeometry(1, 1),
+  new THREE.MeshBasicMaterial({ map: ringTexture(), transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }),
+);
+aim.rotation.x = -Math.PI / 2;
+aim.renderOrder = 4;
+aim.visible = false;
+scene.add(aim);
+
+function groundAt(clientX, clientY, out) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  if (!ray.ray.intersectPlane(ground, out)) return null;
+  out.z = Math.min(out.z, DEF_LINE + 0.5);
+  out.x = THREE.MathUtils.clamp(out.x, -9, 9);
+  return out;
+}
+
+function tryCast(point, feedback) {
+  if (skills.cast(point)) {
+    wheel.pulse(skills.current);
+    return true;
+  }
+  if (feedback) {
+    fx.number(point.clone().setY(0.5), '冷却中', 'cool');
+    fx.ring(point, { color: 0x888888, from: 0.3, to: 1.0, life: 0.25, opacity: 0.6 });
+  }
+  return false;
+}
+
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   if (G.state !== 'play' || G.paused) return;
-  const r = canvas.getBoundingClientRect();
-  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-  ray.setFromCamera(ndc, camera);
-  if (!ray.ray.intersectPlane(ground, tapPoint)) return;
-  tapPoint.z = Math.min(tapPoint.z, DEF_LINE + 0.5);
-  tapPoint.x = THREE.MathUtils.clamp(tapPoint.x, -9, 9);
-  if (skills.cast(tapPoint)) {
-    wheel.pulse(skills.current);
-  } else {
-    fx.number(tapPoint.clone().setY(0.5), '冷却中', 'cool');
-    fx.ring(tapPoint, { color: 0x888888, from: 0.3, to: 1.0, life: 0.25, opacity: 0.6 });
-  }
+  hold.id = e.pointerId;
+  hold.x = e.clientX;
+  hold.y = e.clientY;
+  try { canvas.setPointerCapture(e.pointerId); } catch { /* 忽略 */ }
+  if (groundAt(e.clientX, e.clientY, tapPoint)) tryCast(tapPoint, false);
 });
+canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== hold.id) return;
+  hold.x = e.clientX;
+  hold.y = e.clientY;
+});
+const release = (e) => { if (e.pointerId === hold.id) hold.id = null; };
+canvas.addEventListener('pointerup', release);
+canvas.addEventListener('pointercancel', release);
+canvas.addEventListener('lostpointercapture', release);
+
+/** 每帧：按住时自动连发，并显示瞄准圈 */
+function updateHold(t) {
+  const active = hold.id !== null && G.state === 'play' && !G.paused;
+  aim.visible = active;
+  if (!active) return;
+  if (!groundAt(hold.x, hold.y, tapPoint)) return;
+  const s = skills.list[skills.current];
+  aim.position.set(tapPoint.x, 0.09, tapPoint.z);
+  aim.scale.setScalar(1.8 + Math.sin(t * 10) * 0.15);
+  aim.material.color.set(s.color);
+  aim.material.opacity = skills.ready() ? 1 : 0.55;
+  if (skills.ready()) tryCast(tapPoint, false);
+}
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play') openSettings(); });
@@ -274,6 +324,7 @@ function updateWaves(dt) {
 }
 
 function startGame() {
+  hold.id = null;
   monsters.clear();
   skills.clear();
   fx.clear();
@@ -375,6 +426,7 @@ function frame() {
 
   hud.setProgress(G.wave >= WAVES.length - 1 ? 1 : G.progress);
   hud.setYaoqi(monsters.totalWn(), 24);
+  updateHold(elapsed);
   wheel.updateCd(skills.cd);
 
   if (VIEW) {

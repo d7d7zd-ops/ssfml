@@ -393,7 +393,7 @@ function addCranes(world, n) {
   for (let i = 0; i < n; i++) {
     const c = crane();
     c.scale.setScalar(1.3);
-    c.position.set(rnd(-20, 20), rnd(3, 7), rnd(-60, -15));
+    c.position.set((i % 2 ? 1 : -1) * rnd(12, 22), rnd(6, 10), rnd(-70, -30));
     c.userData.vx = (Math.random() < 0.5 ? -1 : 1) * rnd(1.5, 2.5);
     c.userData.phase = rnd(0, 6);
     c.rotation.y = c.userData.vx > 0 ? -Math.PI / 2 + 0.3 : Math.PI / 2 - 0.3;
@@ -408,8 +408,12 @@ function addCranes(world, n) {
       const f = Math.sin(t * 5 + c.userData.phase) * 0.55;
       c.userData.wings[0].rotation.z = f;
       c.userData.wings[1].rotation.z = -f;
-      if (c.position.z > 15 || Math.abs(c.position.x) > 28) {
-        c.position.set(-Math.sign(c.userData.vx) * rnd(18, 26), rnd(3, 7), rnd(-70, -40));
+      // 仙鹤只在远处两侧飞过，避开战场
+      if (c.position.z > -18 || Math.abs(c.position.x) > 30 || Math.abs(c.position.x) < 9) {
+        const sd = Math.random() < 0.5 ? -1 : 1;
+        c.userData.vx = sd * rnd(1.5, 2.5) * (Math.random() < 0.5 ? 1 : -1);
+        c.position.set(sd * rnd(13, 24), rnd(6, 10), rnd(-75, -45));
+        c.rotation.y = c.userData.vx > 0 ? -Math.PI / 2 + 0.3 : Math.PI / 2 - 0.3;
       }
     }
   });
