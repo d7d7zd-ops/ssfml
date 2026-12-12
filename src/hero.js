@@ -17,7 +17,8 @@ const C = {
 };
 
 /** 一把剑（剑尖朝 +y） */
-export function makeSword(scale = 1, bladeGlow = 0x3aa8e0) {
+export function makeSword(scale = 1, bladeGlow = 0x3aa8e0, o = {}) {
+  const col = { blade: 0xe8f6ff, spine: 0x8fdcff, guard: C.gold, gem: C.jade, hilt: 0x5a2a2a, pommel: C.gold, tassel: C.red, glowK: 0.45, ...o };
   const g = new THREE.Group();
   const s = new THREE.Shape();
   s.moveTo(-0.11, 0);
@@ -30,17 +31,17 @@ export function makeSword(scale = 1, bladeGlow = 0x3aa8e0) {
     depth: 0.035, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 1,
   });
   bladeGeo.translate(0, 0, -0.0175);
-  part(bladeGeo, toon(0xe8f6ff, { emissive: bladeGlow, emissiveIntensity: 0.45 }), { parent: g, outline: 0.02 });
+  part(bladeGeo, toon(col.blade, { emissive: bladeGlow, emissiveIntensity: col.glowK }), { parent: g, outline: 0.02 });
   // 剑脊
-  part(new THREE.BoxGeometry(0.03, 1.9, 0.08), basic(0x8fdcff), { parent: g, pos: [0, 1.0, 0], outline: false });
+  part(new THREE.BoxGeometry(0.03, 1.9, 0.08), basic(col.spine), { parent: g, pos: [0, 1.0, 0], outline: false });
   // 护手
-  part(new THREE.BoxGeometry(0.46, 0.09, 0.12), C.gold, { parent: g, pos: [0, -0.02, 0], outline: 0.02 });
-  part(new THREE.SphereGeometry(0.07, 10, 8), C.jade, { parent: g, pos: [0, -0.02, 0.05], outline: 0.015 });
+  part(new THREE.BoxGeometry(0.46, 0.09, 0.12), col.guard, { parent: g, pos: [0, -0.02, 0], outline: 0.02 });
+  part(new THREE.SphereGeometry(0.07, 10, 8), col.gem, { parent: g, pos: [0, -0.02, 0.05], outline: 0.015 });
   // 剑柄
-  part(new THREE.CylinderGeometry(0.045, 0.05, 0.45, 8), 0x5a2a2a, { parent: g, pos: [0, -0.28, 0], outline: 0.02 });
-  part(new THREE.SphereGeometry(0.075, 10, 8), C.gold, { parent: g, pos: [0, -0.53, 0], outline: 0.02 });
+  part(new THREE.CylinderGeometry(0.045, 0.05, 0.45, 8), col.hilt, { parent: g, pos: [0, -0.28, 0], outline: 0.02 });
+  part(new THREE.SphereGeometry(0.075, 10, 8), col.pommel, { parent: g, pos: [0, -0.53, 0], outline: 0.02 });
   // 剑穗
-  part(new THREE.ConeGeometry(0.07, 0.3, 8), C.red, { parent: g, pos: [0, -0.72, 0], rot: [Math.PI, 0, 0], outline: 0.015 });
+  part(new THREE.ConeGeometry(0.07, 0.3, 8), col.tassel, { parent: g, pos: [0, -0.72, 0], rot: [Math.PI, 0, 0], outline: 0.015 });
   g.scale.setScalar(scale);
   return g;
 }
@@ -94,8 +95,35 @@ export class Ribbon {
   }
 }
 
+// 男剑客配色：粗布麻衣、斗笠、酒葫芦
+const M = {
+  skin: 0xf2c79c,
+  hair: 0x2a2220,
+  linen: 0xd2bb8c,
+  linenDark: 0xa88c5e,
+  patch: 0x8c7150,
+  pants: 0x6b5a48,
+  wrap: 0xe6d9b8,
+  boot: 0x4e3c2e,
+  rope: 0xb8955a,
+  straw: 0xe0b866,
+  strawDark: 0xa9813f,
+  cord: 0xc8452f,
+  gourd: 0xdc923e,
+  gourdDark: 0x9a5a22,
+  bundle: 0x5f7590,
+};
+
+/** 可选角色 */
+export const HEROES = {
+  female: { name: '剑仙 · 凌云', short: '凌', desc: '白衣御剑，剑心通明', color: '#3f8fd6' },
+  male: { name: '剑客 · 萧然', short: '萧', desc: '斗笠麻衣，酒壶不离手', color: '#b07a3a' },
+};
+
 export class Hero {
-  constructor() {
+  constructor(style = 'female') {
+    this.style = style;
+    this.trailColor = style === 'male' ? 0xbff0c8 : 0x8fe4ff;
     this.root = new THREE.Group();
     this.bob = new THREE.Group();
     this.root.add(this.bob);
@@ -110,9 +138,16 @@ export class Hero {
     this.hitT = 0;
     this.time = 0;
 
-    this.buildSword();
-    this.buildBody();
-    this.buildHead();
+    this.drinkT = 0; // 男剑客待机喝酒计时
+    if (style === 'male') {
+      this.buildSword({ blade: 0xd5dde0, spine: 0xa9c4cc, guard: 0x9a7438, gem: 0x3a3030, hilt: 0x2a2420, pommel: 0x9a7438, tassel: M.cord, glowK: 0.25 }, 0x8fe8c0);
+      this.buildBodyMale();
+      this.buildHeadMale();
+    } else {
+      this.buildSword();
+      this.buildBody();
+      this.buildHead();
+    }
     this.buildHalo();
 
     this.shadow = shadowBlob(2.6, 0.4);
@@ -124,15 +159,15 @@ export class Hero {
     this.handWorld = new THREE.Vector3();
   }
 
-  buildSword() {
-    const sword = makeSword(1.15);
+  buildSword(swordCol, glowCol = 0x6fd4ff) {
+    const sword = makeSword(1.15, swordCol ? 0x4a8a7a : 0x3aa8e0, swordCol);
     sword.rotation.x = -Math.PI / 2; // 剑尖朝前（-z）
     sword.position.set(0, -0.06, 1.0);
     this.bob.add(sword);
     this.rideSword = sword;
     // 剑下光晕
     const g = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 3.6),
-      new THREE.MeshBasicMaterial({ map: radialTexture(), color: 0x6fd4ff, transparent: true, opacity: 0.75,
+      new THREE.MeshBasicMaterial({ map: radialTexture(), color: glowCol, transparent: true, opacity: 0.75,
         blending: THREE.AdditiveBlending, depthWrite: false }));
     g.rotation.x = -Math.PI / 2;
     g.position.set(0, -0.12, -0.1);
@@ -198,6 +233,7 @@ export class Hero {
     const pivot = new THREE.Group();
     pivot.position.set(sd * 0.33, 1.38, 0);
     this.figure.add(pivot);
+    if (this.style === 'male') return this.fillArmMale(pivot, sd);
     part(new THREE.SphereGeometry(0.12, 12, 10), C.robe, { parent: pivot });
     // 宽袖
     part(new THREE.CylinderGeometry(0.1, 0.25, 0.62, 16), C.robe, { parent: pivot, pos: [0, -0.32, 0] });
@@ -262,6 +298,174 @@ export class Hero {
     }
   }
 
+  // ================= 男剑客：斗笠、粗布麻衣、酒葫芦 =================
+  buildBodyMale() {
+    const f = this.figure;
+    for (const sd of [-1, 1]) {
+      // 布鞋 + 绑腿 + 裤腿
+      part(new THREE.CapsuleGeometry(0.095, 0.14, 4, 8), M.boot, { parent: f, pos: [sd * 0.15, 0.08, -0.03], rot: [Math.PI / 2, 0, 0] });
+      part(new THREE.CylinderGeometry(0.1, 0.095, 0.3, 10), M.wrap, { parent: f, pos: [sd * 0.15, 0.3, 0], outline: 0.015 });
+      for (const y of [0.22, 0.32, 0.42]) {
+        part(new THREE.TorusGeometry(0.1, 0.012, 4, 12), M.linenDark, { parent: f, pos: [sd * 0.15, y, 0], rot: [Math.PI / 2, 0, sd * 0.2], outline: false });
+      }
+      part(new THREE.CylinderGeometry(0.14, 0.12, 0.3, 10), M.pants, { parent: f, pos: [sd * 0.15, 0.56, 0] });
+    }
+    // 短褐下摆（及膝）
+    const skirt = new THREE.LatheGeometry([
+      new THREE.Vector2(0.43, 0.5), new THREE.Vector2(0.41, 0.62), new THREE.Vector2(0.36, 0.82), new THREE.Vector2(0.33, 0.98),
+    ], 20);
+    part(skirt, M.linen, { parent: f });
+    part(new THREE.TorusGeometry(0.425, 0.03, 5, 22), M.linenDark, { parent: f, pos: [0, 0.51, 0], rot: [Math.PI / 2, 0, 0], outline: 0.012 });
+    // 上身
+    const torso = new THREE.LatheGeometry([
+      new THREE.Vector2(0.33, 0.96), new THREE.Vector2(0.37, 1.15), new THREE.Vector2(0.33, 1.38), new THREE.Vector2(0.17, 1.5),
+    ], 20);
+    part(torso, M.linen, { parent: f });
+    // 交领（深色粗布）
+    part(new THREE.BoxGeometry(0.09, 0.44, 0.03), M.linenDark, { parent: f, pos: [0.09, 1.27, -0.32], rot: [-0.25, 0, -0.5], outline: 0.012 });
+    part(new THREE.BoxGeometry(0.09, 0.44, 0.03), M.linenDark, { parent: f, pos: [-0.09, 1.27, -0.32], rot: [-0.25, 0, 0.5], outline: 0.012 });
+    // 补丁
+    part(new THREE.BoxGeometry(0.16, 0.14, 0.03), M.patch, { parent: f, pos: [0.2, 0.72, -0.33], rot: [-0.25, 0.5, 0.15], outline: 0.01 });
+    part(new THREE.BoxGeometry(0.17, 0.15, 0.03), M.patch, { parent: f, pos: [-0.16, 1.2, 0.33], rot: [0.1, -0.45, -0.2], outline: 0.01 });
+    part(new THREE.BoxGeometry(0.13, 0.12, 0.03), M.patch, { parent: f, pos: [-0.3, 0.68, 0.24], rot: [0.2, -1.0, 0.1], outline: 0.01 });
+    // 草绳腰带 + 绳结 + 绳尾
+    part(new THREE.TorusGeometry(0.35, 0.045, 6, 22), M.rope, { parent: f, pos: [0, 1.0, 0], rot: [Math.PI / 2, 0, 0], outline: 0.012 });
+    part(new THREE.TorusGeometry(0.352, 0.02, 4, 22), M.strawDark, { parent: f, pos: [0, 1.03, 0], rot: [Math.PI / 2, 0, 0.3], outline: false });
+    part(new THREE.SphereGeometry(0.07, 8, 6), M.rope, { parent: f, pos: [-0.22, 0.99, -0.27], outline: 0.012 });
+    for (const sd of [-1, 1]) {
+      const r = new Ribbon({ length: 0.7, width: 0.06, color: M.rope, droop: 1.1, sway: 0.15, phase: sd * 1.4, side: sd * 0.15, twist: 0.2 });
+      r.mesh.position.set(-0.22 + sd * 0.03, 0.97, -0.3);
+      r.mesh.rotation.y = Math.PI; // 绳尾垂在身前侧
+      f.add(r.mesh);
+      this.ribbons.push(r);
+    }
+    // 背后包袱 + 斜挎布带
+    part(new THREE.SphereGeometry(0.3, 14, 10), M.bundle, { parent: f, pos: [0.04, 1.2, 0.4], scale: [1.2, 0.9, 0.62] });
+    part(new THREE.SphereGeometry(0.08, 8, 6), M.bundle, { parent: f, pos: [0.3, 1.42, 0.34], outline: 0.012 });
+    const strap = new THREE.Group();
+    strap.position.set(0, 1.2, 0.02);
+    strap.rotation.z = 0.75;
+    f.add(strap);
+    part(new THREE.TorusGeometry(0.39, 0.035, 5, 24), M.bundle, { parent: strap, rot: [Math.PI / 2, 0, 0], scale: [1, 1.05, 1], outline: 0.01 });
+    // 手臂
+    this.armR = this.makeArm(1);
+    this.armL = this.makeArm(-1);
+    this.buildGourd(this.armL);
+  }
+
+  fillArmMale(pivot, sd) {
+    part(new THREE.SphereGeometry(0.13, 12, 10), M.linen, { parent: pivot });
+    // 挽起的短袖
+    part(new THREE.CylinderGeometry(0.12, 0.17, 0.36, 12), M.linen, { parent: pivot, pos: [0, -0.2, 0] });
+    part(new THREE.TorusGeometry(0.16, 0.04, 5, 14), M.linenDark, { parent: pivot, pos: [0, -0.37, 0], rot: [Math.PI / 2, 0, 0], outline: 0.012 });
+    // 小臂 + 护腕缠布
+    part(new THREE.CylinderGeometry(0.075, 0.07, 0.26, 10), M.skin, { parent: pivot, pos: [0, -0.48, 0], outline: 0.015 });
+    part(new THREE.CylinderGeometry(0.085, 0.08, 0.13, 10), M.wrap, { parent: pivot, pos: [0, -0.56, 0], outline: 0.012 });
+    const hand = part(new THREE.SphereGeometry(0.095, 10, 8), M.skin, { parent: pivot, pos: [0, -0.66, 0], outline: 0.015 });
+    pivot.userData.hand = hand;
+    pivot.rotation.z = sd * 0.28;
+    return pivot;
+  }
+
+  /** 左手提着的酒葫芦（握在葫芦颈） */
+  buildGourd(arm) {
+    const g = new THREE.Group();
+    g.position.set(0, -0.68, -0.02);
+    g.scale.setScalar(1.2);
+    arm.add(g);
+    part(new THREE.CylinderGeometry(0.035, 0.05, 0.09, 8), 0x8a6a40, { parent: g, pos: [0, 0.08, 0], outline: 0.01 }); // 塞子
+    part(new THREE.CylinderGeometry(0.05, 0.06, 0.1, 10), M.gourd, { parent: g, pos: [0, 0, 0], outline: 0.012 });
+    part(new THREE.SphereGeometry(0.12, 14, 10), M.gourd, { parent: g, pos: [0, -0.12, 0], outline: 0.02 });
+    part(new THREE.TorusGeometry(0.075, 0.022, 5, 14), M.cord, { parent: g, pos: [0, -0.22, 0], rot: [Math.PI / 2, 0, 0], outline: 0.008 });
+    part(new THREE.SphereGeometry(0.19, 16, 12), M.gourd, { parent: g, pos: [0, -0.4, 0], scale: [1, 0.95, 1], outline: 0.02 });
+    part(new THREE.SphereGeometry(0.05, 8, 6), toon(0xffe3a8), { parent: g, pos: [-0.08, -0.32, -0.13], outline: false }); // 高光
+    // 葫芦上的“酒”字签
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 80;
+    const cg = c.getContext('2d');
+    cg.fillStyle = '#f6ead0'; cg.fillRect(0, 0, 64, 80);
+    cg.strokeStyle = '#8a5a2a'; cg.lineWidth = 4; cg.strokeRect(2, 2, 60, 76);
+    cg.fillStyle = '#7a2010'; cg.font = 'bold 50px "STKaiti","KaiTi","楷体",serif';
+    cg.textAlign = 'center'; cg.textBaseline = 'middle'; cg.fillText('酒', 32, 42);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.19), new THREE.MeshBasicMaterial({ map: tex }));
+    label.position.set(0, -0.4, -0.19);
+    label.rotation.y = Math.PI;
+    g.add(label);
+    // 红绳穗
+    part(new THREE.ConeGeometry(0.035, 0.18, 6), M.cord, { parent: g, pos: [0.08, -0.3, 0.02], rot: [0, 0, 0.3], outline: false });
+    this.gourd = g;
+  }
+
+  buildHeadMale() {
+    const head = new THREE.Group();
+    head.position.y = 1.5;
+    head.scale.setScalar(0.92);
+    this.figure.add(head);
+    this.head = head;
+    part(new THREE.CylinderGeometry(0.1, 0.12, 0.14, 10), M.skin, { parent: head, pos: [0, 0.04, 0], outline: false });
+    const hy = 0.5;
+    part(new THREE.SphereGeometry(0.5, 28, 22), M.skin, { parent: head, pos: [0, hy, 0], outline: 0.03 });
+    // 醉眼：弯弯的闭眼弧线
+    for (const sd of [-1, 1]) {
+      part(new THREE.TorusGeometry(0.075, 0.02, 6, 14, Math.PI), basic(0x2a1a14), { parent: head, pos: [sd * 0.18, hy - 0.06, -0.47], rot: [0.1, 0, 0], outline: false });
+      // 浓眉
+      part(new THREE.BoxGeometry(0.17, 0.045, 0.04), basic(0x2a1a14), { parent: head, pos: [sd * 0.19, hy + 0.1, -0.455], rot: [0, 0, sd * 0.18], outline: false });
+      // 微醺红晕
+      part(new THREE.SphereGeometry(0.075, 10, 8), basic(0xff8a7a, { transparent: true, opacity: 0.75 }), { parent: head, pos: [sd * 0.3, hy - 0.15, -0.37], scale: [1, 0.6, 0.4], outline: false });
+    }
+    // 咧嘴笑 + 小胡子
+    part(new THREE.TorusGeometry(0.07, 0.016, 6, 12, Math.PI), basic(0x6a2a1a), { parent: head, pos: [0, hy - 0.17, -0.47], rot: [0, 0, Math.PI], outline: false });
+    part(new THREE.ConeGeometry(0.045, 0.12, 6), M.hair, { parent: head, pos: [0, hy - 0.33, -0.38], rot: [Math.PI - 0.4, 0, 0], outline: 0.01 });
+    // 头发：发顶 + 后脑
+    part(new THREE.SphereGeometry(0.535, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.5), M.hair, { parent: head, pos: [0, hy + 0.02, 0.02], rot: [0.45, 0, 0], outline: 0.03 });
+    part(new THREE.SphereGeometry(0.53, 24, 16, 0, Math.PI, 0, Math.PI * 0.75), M.hair, { parent: head, pos: [0, hy + 0.01, 0.02], outline: 0.03 });
+    // 斗笠下支棱出的乱发
+    const tufts = [[-0.48, 0.02, -0.1, 0.9], [0.48, 0.02, -0.1, -0.9], [-0.42, -0.05, 0.25, 0.7], [0.42, -0.05, 0.25, -0.7], [-0.15, 0.12, -0.46, 0.3], [0.14, 0.12, -0.46, -0.25], [0, -0.05, 0.5, 0]];
+    for (const [x, y, z, rz] of tufts) {
+      part(new THREE.ConeGeometry(0.09, 0.3, 5), M.hair, { parent: head, pos: [x, hy + y, z], rot: [z > 0.3 ? 0.9 : z < -0.3 ? -0.6 : 0, 0, Math.PI + rz], outline: 0.018 });
+    }
+    // 后脑短马尾（红绳束发）
+    this.ponytail = new THREE.Group();
+    this.ponytail.position.set(0, hy - 0.05, 0.45);
+    head.add(this.ponytail);
+    part(new THREE.TorusGeometry(0.07, 0.03, 5, 12), M.cord, { parent: this.ponytail, rot: [0.3, 0, 0], outline: 0.01 });
+    part(new THREE.ConeGeometry(0.12, 0.45, 7), M.hair, { parent: this.ponytail, pos: [0, -0.22, 0.08], rot: [Math.PI - 0.35, 0, 0], outline: 0.018 });
+    // ---------- 斗笠 ----------
+    const hat = new THREE.Group();
+    hat.position.set(0, hy + 0.3, 0.02);
+    hat.rotation.set(-0.28, 0, 0.1); // 前压帽檐、后檐上翘，镜头在身后也能看到身形
+    head.add(hat);
+    this.hat = hat;
+    const R = 0.88, H = 0.4;
+    part(new THREE.ConeGeometry(R, H, 28, 1), M.straw, { parent: hat, pos: [0, H / 2, 0], outline: 0.03 });
+    // 编织纹：同心圈 + 放射纹
+    for (const r of [0.26, 0.48, 0.68]) {
+      part(new THREE.TorusGeometry(r, 0.014, 4, 28), M.strawDark, { parent: hat, pos: [0, H * (1 - r / R) + 0.01, 0], rot: [Math.PI / 2, 0, 0], outline: false });
+    }
+    const slope = Math.atan2(H, R);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const len = Math.hypot(R, H) * 0.92;
+      const rib = new THREE.Group();
+      rib.rotation.y = a;
+      hat.add(rib);
+      part(new THREE.BoxGeometry(0.018, 0.012, len), M.strawDark, { parent: rib, pos: [0, H / 2 + 0.012, len / 2 * Math.cos(slope) * 0.98], rot: [slope, 0, 0], outline: false });
+    }
+    part(new THREE.TorusGeometry(R - 0.01, 0.035, 5, 32), M.strawDark, { parent: hat, pos: [0, 0.005, 0], rot: [Math.PI / 2, 0, 0], outline: 0.012 });
+    part(new THREE.CylinderGeometry(0.06, 0.09, 0.08, 10), M.strawDark, { parent: hat, pos: [0, H + 0.02, 0], outline: 0.012 });
+    // 笠内暗面
+    part(new THREE.CircleGeometry(R - 0.02, 28), toon(0x6a4a26, { side: THREE.DoubleSide }), { parent: hat, pos: [0, 0.0, 0], rot: [Math.PI / 2, 0, 0], outline: false });
+    // 斗笠系绳：从两侧垂下随风飘
+    for (const sd of [-1, 1]) {
+      const r = new Ribbon({ length: 1.25, width: 0.07, color: M.cord, droop: 0.7, sway: 0.3, phase: sd * 1.6, side: sd * 0.4, twist: 0.5 });
+      r.mesh.position.set(sd * 0.42, -0.05, 0.15);
+      hat.add(r.mesh);
+      this.ribbons.push(r);
+    }
+  }
+
   buildHalo() {
     // 背后剑阵：三柄灵剑 + 光环，代表飞剑术
     const halo = new THREE.Group();
@@ -305,6 +509,27 @@ export class Hero {
 
   hit() { this.hitT = 0.25; }
 
+  /** 男剑客：闲时举葫芦喝一口 */
+  updateDrink(dt, castK) {
+    this.drinkT += dt;
+    const D = 1.6; // 一口酒的时长
+    const period = 6.5;
+    let w = 0;
+    if (castK <= 0 && this.drinkT > period) {
+      const u = (this.drinkT - period) / D;
+      if (u >= 1) this.drinkT = 0;
+      else w = Math.min(1, u * 4, (1 - u) * 4);
+    }
+    if (castK > 0 && this.drinkT > period) this.drinkT = 0; // 施法打断喝酒
+    if (w > 0) {
+      const a = this.armL.rotation;
+      a.x = a.x + (2.55 - a.x) * w;
+      a.z = a.z + (0.55 - a.z) * w;
+    }
+    this.head.rotation.x = 0.35 * w;
+    this.gourd.rotation.z = Math.sin(this.time * 2.3) * 0.15 * (1 - w);
+  }
+
   update(dt) {
     this.time += dt;
     const t = this.time;
@@ -330,9 +555,11 @@ export class Hero {
       this.armL.rotation.set(0.9, 0, -idleR);
     } else {
       this.armR.rotation.set(1.9 * k, 0, idleR);
+      if (this.style === 'male') this.armL.rotation.set(0.15 + Math.sin(t * 2) * 0.05, 0, -idleR - 0.3);
       // 左手剑诀置于胸前
-      this.armL.rotation.set(0.9 + Math.sin(t * 2) * 0.05, 0, -idleR);
+      else this.armL.rotation.set(0.9 + Math.sin(t * 2) * 0.05, 0, -idleR);
     }
+    if (this.style === 'male') this.updateDrink(dt, k);
 
     this.ponytail.rotation.x = 0.3 + Math.sin(t * 3) * 0.12;
     this.ponytail.rotation.z = Math.sin(t * 2.2) * 0.15;

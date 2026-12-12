@@ -1,7 +1,7 @@
 // 蜀山封魔录 · demo 主循环
 import * as THREE from 'three';
 import { World } from './world.js';
-import { Hero } from './hero.js';
+import { Hero, HEROES } from './hero.js';
 import { FX } from './fx.js';
 import { MonsterManager, HERO_Z, DEF_LINE, SPAWN_Z, LANE } from './monsters.js';
 import { SkillSystem, SKILLS } from './skills.js';
@@ -29,13 +29,39 @@ camera.position.copy(CAM_POS);
 camera.lookAt(CAM_LOOK);
 
 const world = new World(scene);
-const hero = new Hero();
-hero.root.position.set(0, 0, HERO_Z);
-hero.root.scale.setScalar(1.15);
-scene.add(hero.root);
+const params = new URLSearchParams(location.search);
+let heroStyle = 'female';
+try { heroStyle = localStorage.getItem('ssfml.hero') || 'female'; } catch { /* 忽略 */ }
+if (params.get('hero')) heroStyle = params.get('hero');
+if (!HEROES[heroStyle]) heroStyle = 'female';
+let hero = null;
 const fx = new FX(scene, camera, document.getElementById('dmg-layer'));
 const monsters = new MonsterManager(scene, fx, camera);
-const skills = new SkillSystem(scene, fx, monsters, hero);
+const skills = new SkillSystem(scene, fx, monsters, null);
+
+/** 切换角色：替换场景中的模型并刷新头像 */
+function setHero(style) {
+  if (hero) scene.remove(hero.root);
+  heroStyle = style;
+  hero = new Hero(style);
+  hero.root.position.set(0, 0, HERO_Z);
+  hero.root.scale.setScalar(1.15);
+  scene.add(hero.root);
+  skills.hero = hero;
+  const info = HEROES[style];
+  document.querySelector('#hero-panel .name').textContent = info.name;
+  document.querySelector('#hero-panel .portrait span').textContent = info.short;
+  document.querySelector('#hero-panel .portrait').style.setProperty('--hc', info.color);
+  document.querySelectorAll('.hero-card').forEach((b) => b.classList.toggle('on', b.dataset.h === style));
+  try { localStorage.setItem('ssfml.hero', style); } catch { /* 忽略 */ }
+}
+const selEl = document.getElementById('hero-select');
+selEl.innerHTML = Object.entries(HEROES).map(([k, h]) => `
+  <button class="hero-card" data-h="${k}" style="--hc:${h.color}">
+    <span class="hc-ava">${h.short}</span><b>${h.name}</b><small>${h.desc}</small>
+  </button>`).join('');
+selEl.querySelectorAll('.hero-card').forEach((b) => b.addEventListener('click', () => setHero(b.dataset.h)));
+setHero(heroStyle);
 const hud = new HUD();
 const wheel = new SkillWheel(document.getElementById('wheel'), SKILLS, (i) => { skills.current = i; });
 
@@ -254,7 +280,7 @@ function showResult(win) {
   const el = document.getElementById('screen-result');
   el.classList.remove('hidden');
   el.querySelector('.result').classList.toggle('win', win);
-  document.getElementById('result-title').textContent = win ? '封魔成功' : '剑仙力竭';
+  document.getElementById('result-title').textContent = win ? '封魔成功' : (heroStyle === 'male' ? '剑客力竭' : '剑仙力竭');
   document.getElementById('result-sub').textContent = win ? '镇山魔君已被封印，蜀山重归清宁' : `止步于第 ${G.wave + 1} 波 · ${WAVES[G.wave].name}`;
   const t = Math.floor(G.time);
   document.getElementById('result-stats').innerHTML =
@@ -285,7 +311,6 @@ document.getElementById('btn-start').addEventListener('click', startGame);
 document.getElementById('btn-retry').addEventListener('click', startGame);
 
 // ---------------- 主循环 ----------------
-const params = new URLSearchParams(location.search);
 const VIEW = params.get('view');
 const VIEW_ANG = +(params.get('ang') || 0);
 const clock = new THREE.Clock();
@@ -314,7 +339,7 @@ function frame() {
   if (dt > 0 && Math.random() < 0.7) {
     const p = hero.root.position;
     fx.glow.emit(_t.set(p.x + (Math.random() - 0.5) * 0.4, hero.bob.position.y - 0.1, p.z + 1.6), _t2.set((Math.random() - 0.5) * 0.4, 0.2, 2.5),
-      { color: 0x8fe4ff, life: 0.6, size: 0.35, alpha: 0.9 });
+      { color: hero.trailColor, life: 0.6, size: 0.35, alpha: 0.9 });
   }
   fx.update(dt, scroll);
   barrier.material.opacity = 0.35 + Math.sin(elapsed * 3) * 0.12;
@@ -339,4 +364,4 @@ const _t2 = new THREE.Vector3();
 frame();
 
 // 调试入口
-window.__game = { G, monsters, skills, hero, world, startGame, startWave, camera };
+window.__game = { G, monsters, skills, get hero() { return hero; }, setHero, world, startGame, startWave, camera };
