@@ -1,6 +1,7 @@
 // 魔怪与首领
 import * as THREE from 'three';
-import { toon, basic, part, bake, shadowBlob, radialTexture } from './toon.js';
+import { toon, basic, part, bake, shadowBlob, radialTexture, ringTexture } from './toon.js';
+import { ELEMENTS, ELEM_ORDER, baseResist } from './skilldefs.js';
 
 export const HERO_Z = 6.6;
 export const DEF_LINE = 5.0; // 防线：魔怪越过即对剑客造成伤害
@@ -157,6 +158,66 @@ function badgeTexture(n) {
 
 const modelCache = {};
 
+// 五行徽记（头顶一个字）
+const elemTex = {};
+function elemBadge(elem) {
+  if (elemTex[elem]) return elemTex[elem];
+  const c = document.createElement('canvas');
+  c.width = c.height = 96;
+  const g = c.getContext('2d');
+  g.fillStyle = ELEMENTS[elem].color;
+  g.strokeStyle = '#fff6d8';
+  g.lineWidth = 7;
+  g.beginPath(); g.arc(48, 48, 40, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.fillStyle = '#fff';
+  g.strokeStyle = 'rgba(40,20,10,0.8)';
+  g.lineWidth = 5;
+  g.font = 'bold 54px "STKaiti","KaiTi","楷体",serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.strokeText(ELEMENTS[elem].name, 48, 52);
+  g.fillText(ELEMENTS[elem].name, 48, 52);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  elemTex[elem] = new THREE.SpriteMaterial({ map: t, depthTest: false });
+  return elemTex[elem];
+}
+const ringGeo = new THREE.PlaneGeometry(1, 1);
+const ringMats = {};
+function elemRingMat(elem) {
+  ringMats[elem] ||= new THREE.MeshBasicMaterial({ map: ringTexture(), color: ELEMENTS[elem].hex, transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending });
+  return ringMats[elem];
+}
+// 冰封：半透明冰块；束缚：脚下青藤圈；眩晕：头顶金星
+const iceMat = new THREE.MeshToonMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.55, emissive: 0x4aa8ff, emissiveIntensity: 0.35 });
+const iceGeo = new THREE.IcosahedronGeometry(1, 0);
+const vineMat = new THREE.MeshToonMaterial({ color: 0x4fb04a });
+const vineGeo = new THREE.TorusGeometry(0.75, 0.12, 5, 14);
+let starMat = null;
+function starMaterial() {
+  if (starMat) return starMat;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffe050'; g.strokeStyle = '#7a4a00'; g.lineWidth = 4;
+  g.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 - Math.PI / 2, r = i % 2 ? 12 : 28;
+    g.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r);
+  }
+  g.closePath(); g.fill(); g.stroke();
+  starMat = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false });
+  return starMat;
+}
+
+/** 各类魔怪的默认五行 */
+function defaultElem(type) {
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  if (type === 'boss') return 'earth';
+  if (type === 'brute') return pick(['earth', 'metal']);
+  if (type === 'wisp') return pick(['water', 'wood']);
+  return pick(ELEM_ORDER);
+}
+
 // 红色叹号（敌人蓄势出手的预警）
 let _alertMat = null;
 function alertMat() {
@@ -211,6 +272,13 @@ export class Monster {
     this.knock = new THREE.Vector3();
     this.slowT = 0; // 酒池减速
     this.drunkT = 0; // 醉酒：受到伤害提高
+    this.drunkK = 0.3;
+    // 五行与抗性（以数值存储，后续装备/词条可直接修改）
+    this.elem = mods.elem || defaultElem(type);
+    this.resist = baseResist(this.elem);
+    // 状态：减速 / 眩晕 / 冰封 / 束缚 / 灼烧 / 易伤
+    this.st = { slowK: 0, slowT: 0, stunT: 0, freezeT: 0, rootT: 0, burnDps: 0, burnT: 0, burnTick: 0, burnElem: 'fire', vulnK: 0, vulnT: 0 };
+    this.lastSrc = null;
 
     this.root = new THREE.Group();
     this.root.position.set(x, 0, z);
@@ -251,10 +319,22 @@ export class Monster {
     if (this.wn >= 2 && type !== 'boss') {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: badgeTexture(this.wn), depthTest: false }));
       sp.scale.setScalar(0.55);
-      sp.position.set(0, d.height + 0.75, 0);
+      sp.position.set(0.3, d.height + 0.75, 0);
       sp.renderOrder = 22;
       this.root.add(sp);
     }
+    // 五行徽记 + 脚下五行光环
+    this.elemSp = new THREE.Sprite(elemBadge(this.elem));
+    this.elemSp.scale.setScalar(type === 'boss' ? 0.9 : 0.55);
+    this.elemSp.position.set(this.wn >= 2 && type !== 'boss' ? -0.3 : 0, d.height + (type === 'boss' ? 0.4 : 0.75), 0);
+    this.elemSp.renderOrder = 22;
+    this.root.add(this.elemSp);
+    this.ring = new THREE.Mesh(ringGeo, elemRingMat(this.elem));
+    this.ring.rotation.x = -Math.PI / 2;
+    this.ring.position.y = 0.06;
+    this.ring.scale.setScalar(d.radius * 2.6);
+    this.ring.renderOrder = 2;
+    this.root.add(this.ring);
 
     // 近战：到达防线后原地缠斗，蓄势→出手→冷却
     this.engageZ = DEF_LINE - rnd(0, 1.4) * (d.radius > 0.9 ? 1.3 : 1);
@@ -268,6 +348,13 @@ export class Monster {
       this.stopZ = rnd(-6, -1.5);
       this.shotT = rnd(1.5, 2.5);
     }
+  }
+
+  setElem(elem) {
+    this.elem = elem;
+    this.resist = baseResist(elem);
+    this.elemSp.material = elemBadge(elem);
+    this.ring.material = elemRingMat(elem);
   }
 
   center(out = new THREE.Vector3()) {
@@ -306,6 +393,7 @@ export class MonsterManager {
     this.boss = null;
     this.listeners = {};
     this.flying = false;
+    this.walls = []; // 岩壁术立起的岩壁 { x, z, hw, hp }
   }
 
   /** 切换为踏云飞行：给魔怪加/去妖云，隐藏地面阴影 */
@@ -394,19 +482,122 @@ export class MonsterManager {
     return n;
   }
 
+  /**
+   * 造成伤害
+   * @param {object} o elem 五行 / src 技能 id / critRate / keBonus 克制额外倍率 / knock / quiet 小号数字
+   */
   damage(m, amount, o = {}) {
-    if (m.dead) return;
+    if (m.dead) return 0;
     const crit = Math.random() < (o.critRate ?? 0.15);
-    const amp = m.drunkT > 0 ? 1.3 : 1; // 醉酒易伤
-    const dmg = Math.round(amount * amp * (crit ? 2 : 1) * rnd(0.9, 1.1));
+    let mult = 1;
+    let ke = false, weak = false;
+    if (o.elem) {
+      const r = m.resist[o.elem] || 0;
+      mult = 1 - r;
+      if (r < 0) { ke = true; mult += o.keBonus || 0; }
+      if (r >= 0.3) weak = true;
+    }
+    if (m.drunkT > 0) mult *= 1 + m.drunkK; // 醉酒易伤
+    if (m.st.vulnT > 0) mult *= 1 + m.st.vulnK;
+    if (m.st.freezeT > 0 && m.frozenVulnK) mult *= 1 + m.frozenVulnK;
+    const dmg = Math.max(1, Math.round(amount * mult * (crit ? 2 : 1) * rnd(0.9, 1.1)));
     m.hp -= dmg;
     m.flashT = 0.12;
     m.bar.visible = true;
-    if (o.knock && m.type !== 'boss') m.knock.add(o.knock);
+    if (o.src) m.lastSrc = o.src;
+    if (o.knock && m.type !== 'boss' && m.st.rootT <= 0 && m.st.freezeT <= 0) m.knock.add(o.knock);
     if (m.type === 'boss' && m.state === 'charge') m.chargeDmg += dmg;
-    this.fx.number(_v.copy(m.root.position).setY(m.height * 0.8), String(dmg), (crit ? 'crit ' : '') + (o.kind || ''));
+    const cls = [o.elem ? 'e-' + o.elem : (o.kind || ''), crit ? 'crit' : '', ke ? 'ke' : '', weak ? 'weak' : '', o.quiet ? 'dot' : ''].join(' ');
+    this.fx.number(_v.copy(m.root.position).setY(m.height * 0.8), (ke && !o.quiet ? '克' : '') + dmg, cls);
     this.emit('damage', m, dmg);
     if (m.hp <= 0) this.kill(m);
+    return dmg;
+  }
+
+  /** 施加状态。p 为技能参数：slow/stun/freeze/root/burn/vuln（首领免疫控制类） */
+  applyStatus(m, p, elem) {
+    if (m.dead) return;
+    const st = m.st;
+    const boss = m.type === 'boss';
+    if (p.slow) { st.slowK = Math.max(st.slowK * (st.slowT > 0 ? 1 : 0), p.slow[0]); st.slowT = Math.max(st.slowT, p.slow[1]); }
+    if (!boss) {
+      if (p.stun) st.stunT = Math.max(st.stunT, p.stun);
+      if (p.freeze) { st.freezeT = Math.max(st.freezeT, p.freeze); if (p.nova) m.nova = true; }
+      if (p.root) st.rootT = Math.max(st.rootT, p.root);
+    }
+    if (p.burn) {
+      st.burnDps = Math.max(st.burnT > 0 ? st.burnDps : 0, p.burn[0]);
+      st.burnT = Math.max(st.burnT, p.burn[1]);
+      st.burnElem = elem || 'fire';
+      st.burnSrc = p.src;
+      if (p.spread) st.spread = true;
+    }
+    if (p.vuln) { st.vulnK = Math.max(st.vulnT > 0 ? st.vulnK : 0, p.vuln[0]); st.vulnT = Math.max(st.vulnT, p.vuln[1]); }
+    if (st.stunT > 0 || st.freezeT > 0) { m.atkPhase = m.atkPhase ? 'wait' : null; this.showAlert(m, false); }
+  }
+
+  /** 每帧更新状态与对应特效；返回 { hard: 不能动不能打, rooted: 不能动 , slowMul } */
+  updateStatus(m, dt) {
+    const st = m.st;
+    for (const k of ['slowT', 'stunT', 'freezeT', 'rootT', 'burnT', 'vulnT']) st[k] = Math.max(0, st[k] - dt);
+    // 灼烧 / 毒：每 0.5 秒跳一次
+    if (st.burnT > 0) {
+      st.burnTick -= dt;
+      if (st.burnTick <= 0) {
+        st.burnTick = 0.5;
+        this.damage(m, st.burnDps * 0.5, { elem: st.burnElem, src: st.burnSrc, critRate: 0, quiet: true });
+      }
+      if (!m.dead && Math.random() < dt * 12) {
+        const col = st.burnElem === 'wood' ? 0x8aff60 : 0xff7a20;
+        this.fx.glow.emit(_v.set(m.root.position.x + rnd(-0.4, 0.4), rnd(0.2, m.height * 0.8), m.root.position.z), _v3.set(0, 1.5, 0), { color: col, life: 0.45, size: 0.45, alpha: 0.9 });
+      }
+    }
+    // 冰封外观
+    if (st.freezeT > 0) {
+      if (!m.ice) {
+        m.ice = new THREE.Mesh(iceGeo, iceMat);
+        m.ice.scale.set(m.def.radius * 1.4, m.def.height * 0.6, m.def.radius * 1.4);
+        m.ice.position.y = m.def.height * 0.45;
+        m.root.add(m.ice);
+      }
+      m.ice.visible = true;
+    } else if (m.ice?.visible) {
+      m.ice.visible = false;
+      this.fx.spark(m.center(_v), 12, { color: 0xcff0ff, speed: 5, size: 0.35, gravity: 6 });
+    }
+    // 束缚外观
+    if (st.rootT > 0) {
+      if (!m.vine) {
+        m.vine = new THREE.Mesh(vineGeo, vineMat);
+        m.vine.rotation.x = -Math.PI / 2;
+        m.vine.position.y = 0.25;
+        m.vine.scale.setScalar(m.def.radius * 1.2);
+        m.root.add(m.vine);
+      }
+      m.vine.visible = true;
+      m.vine.rotation.z += dt * 2;
+    } else if (m.vine) m.vine.visible = false;
+    // 眩晕金星
+    if (st.stunT > 0) {
+      if (!m.stars) {
+        m.stars = new THREE.Group();
+        for (let i = 0; i < 3; i++) {
+          const sp = new THREE.Sprite(starMaterial());
+          sp.scale.setScalar(0.32);
+          sp.renderOrder = 24;
+          m.stars.add(sp);
+        }
+        m.stars.position.y = m.def.height + 0.2;
+        m.root.add(m.stars);
+      }
+      m.stars.visible = true;
+      m.stars.children.forEach((sp, i) => {
+        const a = m.t * 6 + (i / 3) * Math.PI * 2;
+        sp.position.set(Math.cos(a) * 0.45, Math.sin(a * 2) * 0.05, Math.sin(a) * 0.45);
+      });
+    } else if (m.stars) m.stars.visible = false;
+    const hard = st.stunT > 0 || st.freezeT > 0;
+    return { hard, rooted: hard || st.rootT > 0, slowMul: st.slowT > 0 ? 1 - st.slowK : 1 };
   }
 
   kill(m, silent = false) {
@@ -420,6 +611,15 @@ export class MonsterManager {
       this.fx.spark(c, m.type === 'boss' ? 120 : 22, { color: col, speed: m.type === 'boss' ? 12 : 6, size: 0.5, up: 2, gravity: 6 });
       this.fx.spark(c, 8, { color: 0xffe680, speed: 3, size: 0.3, up: 3, gravity: 5, life: 0.9 });
       this.fx.puff(c, 6, { color: 0x7a6a8a, size: 1.2 });
+      // 玄冰棺：冰封中被击杀 → 冰爆
+      if (m.nova && m.st.freezeT > 0) this.emit('nova', m);
+      // 三昧真火：烧死时把火传给身边同伴
+      if (m.st.spread && m.st.burnT > 0) {
+        for (const o of this.inRadius(m.root.position, 2.6)) {
+          if (o !== m) this.applyStatus(o, { burn: [m.st.burnDps, 3], spread: true, src: m.st.burnSrc }, m.st.burnElem);
+        }
+        this.fx.spark(c, 20, { color: 0xff6020, speed: 6, size: 0.5 });
+      }
       this.emit('kill', m);
     }
   }
@@ -430,6 +630,7 @@ export class MonsterManager {
     this.list.length = 0;
     this.shots.length = 0;
     this.boss = null;
+    this.walls.length = 0;
   }
 
   fireShot(from, target, speed, dmg, big) {
@@ -461,10 +662,18 @@ export class MonsterManager {
         const s = m.spawnT;
         m.anim.scale.setScalar(s < 0.7 ? s / 0.7 * 1.15 : 1.15 - (s - 0.7) / 0.3 * 0.15);
       }
-      if (m.type === 'boss') { this.updateBoss(m, dt, hero, heroChest); m.drunkT = Math.max(0, m.drunkT - dt); }
+      if (m.type === 'boss') {
+        this.updateStatus(m, dt);
+        if (m.dead) continue;
+        this.updateBoss(m, dt, hero, heroChest);
+        m.drunkT = Math.max(0, m.drunkT - dt);
+      }
       else {
+        // 状态
+        const sts = this.updateStatus(m, dt);
+        if (m.dead) continue;
         // 行进
-        let vz = m.speed;
+        let vz = m.speed * sts.slowMul;
         // 小妖靠近后猛扑
         if (m.type === 'imp' && !m.dashed && p.z > -13) {
           m.dashed = true;
@@ -473,15 +682,30 @@ export class MonsterManager {
         }
         if (m.dashT > 0) { m.dashT -= dt; vz *= 3.2; }
         if (m.charging) vz *= 1.6;
+        if (sts.rooted) vz = 0;
         const ranged = m.def.ranged && !m.charging;
-        if (!ranged && p.z >= m.engageZ) {
+        // 岩壁挡路：先攻打岩壁
+        let wall = null;
+        for (const w of this.walls) {
+          if (w.hp > 0 && p.z < w.z && Math.abs(p.x - w.x) < w.hw + m.radius * 0.4) {
+            const stopZ = w.z - 0.7 - m.radius * 0.4;
+            if (p.z >= stopZ - 0.05 && (!wall || w.z < wall.z)) { wall = w; p.z = stopZ; }
+          }
+        }
+        if (wall && !ranged) {
+          vz = 0;
+          if (!sts.hard) this.updateMelee(m, dt, hero, wall);
+        } else if (!ranged && p.z >= m.engageZ) {
           vz = 0;
           p.z = m.engageZ;
-          this.updateMelee(m, dt, hero);
+          if (!sts.hard) this.updateMelee(m, dt, hero);
+        } else if (m.atkPhase && !wall) {
+          m.atkPhase = null;
+          this.showAlert(m, false);
         }
         if (ranged && p.z >= m.stopZ) {
           vz = 0;
-          m.shotT -= dt;
+          if (!sts.hard) m.shotT -= dt;
           if (m.shotT <= 0) {
             m.shotT = rnd(3.8, 4.8);
             this.fireShot(m.center(_v).setY(1.2), heroChest, 3.6, m.dmg, false);
@@ -495,11 +719,12 @@ export class MonsterManager {
         if (m.slowT > 0) vz *= 0.35;
         p.z += vz * dt;
         p.x += Math.sin(m.t * (drunk ? 4 : 1.3)) * (drunk ? 1.2 : 0.25) * dt;
+        if (sts.hard) { m.knock.multiplyScalar(0); m.anim.rotation.z = 0; }
         p.addScaledVector(m.knock, dt);
         m.knock.multiplyScalar(Math.max(0, 1 - dt * 6));
         p.x = THREE.MathUtils.clamp(p.x, -LANE - 0.6, LANE + 0.6);
-        // 动画
-        if (m.type === 'imp') {
+        // 动画（冰封、眩晕时静止）
+        if (sts.hard) { /* 定住 */ } else if (m.type === 'imp') {
           m.anim.position.y = Math.abs(Math.sin(m.t * 8)) * 0.28;
           m.model.scale.set(1, 0.9 + Math.abs(Math.cos(m.t * 8)) * 0.12, 1);
         } else if (m.type === 'brute') {
@@ -588,11 +813,13 @@ export class MonsterManager {
   }
 
   /** 贴身缠斗：蓄势（头顶红色叹号）→ 扑击剑客 → 冷却 */
-  updateMelee(m, dt, hero) {
+  updateMelee(m, dt, hero, wall = null) {
     const p = m.root.position;
     // 向剑客收拢，但保持左右错开
-    const tx = THREE.MathUtils.clamp(p.x, -3.6, 3.6);
-    p.x += (tx - p.x) * Math.min(1, dt * 2);
+    if (!wall) {
+      const tx = THREE.MathUtils.clamp(p.x, -3.6, 3.6);
+      p.x += (tx - p.x) * Math.min(1, dt * 2);
+    }
     if (!m.atkPhase) {
       m.atkPhase = 'wait';
       m.atkT = rnd(0.2, 0.7);
@@ -613,7 +840,8 @@ export class MonsterManager {
         m.atkT = (m.def.atkCd || 1.8) * rnd(0.85, 1.15);
         m.lungeT = 0.22;
         this.showAlert(m, false);
-        this.emit('melee', m);
+        if (wall) this.emit('wallHit', wall, m);
+        else this.emit('melee', m);
       }
     }
   }
@@ -633,7 +861,11 @@ export class MonsterManager {
     m.stateT += dt;
     m.anim.position.y = Math.sin(m.t * 1.5) * 0.15;
     const phase2 = m.hp < m.maxHp * 0.5;
-    if (phase2 && !m.enraged) { m.enraged = true; this.emit('bossEnrage', m); }
+    if (phase2 && !m.enraged) {
+      m.enraged = true;
+      m.setElem('metal'); // 二阶段五行转为金，火可克之
+      this.emit('bossEnrage', m);
+    }
     const next = (s) => { m.state = s; m.stateT = 0; };
     switch (m.state) {
       case 'enter':

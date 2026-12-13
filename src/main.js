@@ -6,6 +6,9 @@ import { FX } from './fx.js';
 import { ringTexture } from './toon.js';
 import { MonsterManager, HERO_Z, DEF_LINE, SPAWN_Z, LANE } from './monsters.js';
 import { SkillSystem } from './skills.js';
+import { SkillBook } from './skillbook.js';
+import { SkillPage } from './skillpage.js';
+import { LEVEL_NAMES, ELEMENTS } from './skilldefs.js';
 import { SkillWheel, HUD } from './ui.js';
 import { initAudio, play as sfx, setSound } from './sfx.js';
 
@@ -44,7 +47,23 @@ if (!HEROES[heroStyle]) heroStyle = 'female';
 let hero = null;
 const fx = new FX(scene, camera, document.getElementById('dmg-layer'));
 const monsters = new MonsterManager(scene, fx, camera);
-const skills = new SkillSystem(scene, fx, monsters, null);
+const book = new SkillBook();
+const skills = new SkillSystem(scene, fx, monsters, null, book);
+// 回春、汲取等回复气血
+skills.onHeal = (n) => {
+  if (G.state !== 'play' || n <= 0 || G.hp >= HERO_MAX_HP) return;
+  G.hp = Math.min(HERO_MAX_HP, G.hp + n);
+  hud.setHP(G.hp, HERO_MAX_HP);
+  fx.number(hero.getChestPos(new THREE.Vector3()).setY(3).add(new THREE.Vector3((Math.random() - 0.5) * 1.5, 0, 0)), '+' + n, 'heal');
+};
+// 境界提升提示
+const lvToast = document.getElementById('lvtoast');
+book.onLevel = (def, lv) => {
+  lvToast.textContent = `${def.name} · ${LEVEL_NAMES[lv - 1]}！${lv < 6 ? '已解锁新感悟（暂停 → 技能配置）' : '突破通神'}`;
+  lvToast.classList.remove('show');
+  void lvToast.offsetWidth;
+  lvToast.classList.add('show');
+};
 
 /** 切换角色：替换场景中的模型并刷新头像 */
 function setHero(style) {
@@ -210,7 +229,7 @@ function updateHold(t) {
   const s = skills.list[skills.current];
   aim.position.set(tapPoint.x, 0.09, tapPoint.z);
   aim.scale.setScalar(1.8 + Math.sin(t * 10) * 0.15);
-  aim.material.color.set(s.color);
+  aim.material.color.set(ELEMENTS[s.elem].color);
   aim.material.opacity = skills.ready() ? 1 : 0.55;
   if (skills.ready()) tryCast(tapPoint, false);
 }
@@ -226,6 +245,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && G.s
  */
 function hurt(dmg, from) {
   if (G.state !== 'play') return;
+  if (skills.guardT > 0) dmg = Math.max(1, Math.round(dmg * 0.5)); // 护体减伤
   const big = dmg >= 9;
   G.hp -= dmg;
   G.hitStop = big ? 0.12 : 0.06; // 顿帧
@@ -282,6 +302,7 @@ monsters.on('shotHit', (s) => {
   hurt(s.dmg, s.pos);
 });
 monsters.on('kill', (m) => {
+  if (m.lastSrc) book.addXp(m.lastSrc, 2); // 斩杀额外熟练度
   if (m.type === 'boss') { victory(); return; }
   G.kills++;
   G.combo++;
@@ -295,7 +316,7 @@ monsters.on('bossArrive', (m) => {
   fx.shake(0.8);
   fx.ring(new THREE.Vector3(0, 0, m.root.position.z), { color: 0xa040ff, from: 2, to: 16, life: 0.8 });
 });
-monsters.on('bossEnrage', () => hud.showBanner('魔君暴怒', '攻势加快！', 1600));
+monsters.on('bossEnrage', () => hud.showBanner('魔君化金', '五行转为金，火可克之！', 2000));
 monsters.on('chargeStart', () => { hud.showCharge(true); G.warnT = 0; });
 monsters.on('chargeTick', (m, t, b) => {
   hud.setCharge(t, b);
@@ -453,6 +474,21 @@ function applyHand(v) {
   try { localStorage.setItem('ssfml.hand', v); } catch { /* 忽略 */ }
 }
 document.getElementById('btn-settings').addEventListener('click', openSettings);
+
+// ---------------- 技能配置页 ----------------
+const skillPage = new SkillPage(document.getElementById('skillpage'), book);
+let pageFromGame = false;
+skillPage.onClose = () => {
+  skills.refresh();
+  wheel.setSkills(skills.list);
+  if (pageFromGame) { G.paused = false; pageFromGame = false; }
+};
+document.getElementById('btn-skills').addEventListener('click', () => skillPage.open(heroStyle));
+document.getElementById('btn-skills-game').addEventListener('click', () => {
+  settingsEl.classList.add('hidden');
+  pageFromGame = true;
+  skillPage.open(heroStyle);
+});
 document.getElementById('btn-close-settings').addEventListener('click', () => { settingsEl.classList.add('hidden'); G.paused = false; });
 document.querySelectorAll('#seg-hand button').forEach((b) => b.addEventListener('click', () => applyHand(b.dataset.v)));
 let savedHand = 'left';
@@ -518,7 +554,7 @@ function frame() {
   hud.setProgress(G.wave >= WAVES.length - 1 ? 1 : G.progress);
   hud.setYaoqi(monsters.totalWn(), 24);
   updateHold(elapsed);
-  wheel.updateCd(skills.cd);
+  wheel.updateCd(skills.cd, skills.cdMax);
 
   if (VIEW) {
     // 调试：角色特写
@@ -536,4 +572,4 @@ const _t2 = new THREE.Vector3();
 frame();
 
 // 调试入口
-window.__game = { renderer, G, monsters, skills, get hero() { return hero; }, setHero, setTheme, get world() { return world; }, startGame, startWave, camera };
+window.__game = { renderer, book, skillPage, G, monsters, skills, get hero() { return hero; }, setHero, setTheme, get world() { return world; }, startGame, startWave, camera };

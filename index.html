@@ -47,6 +47,7 @@
       </div>
 
       <div id="combo"></div>
+      <div id="lvtoast"></div>
       <div id="banner"><div class="ribbon"><span id="banner-text"></span></div><div id="banner-sub"></div></div>
       <div id="wheel"></div>
     </div>
@@ -64,12 +65,12 @@
           <span style="color:#e0651e">🔥火球术</span> 范围爆炸
           <span style="color:#1f9a8a">🗡飞剑术</span> 贯穿一线
         </div>
-        <div class="tip">男剑客专属 <b style="color:#c06a10">醉仙壶</b>：掷壶成酒池，减速并醉倒魔怪（受伤+30%），再用闪电或火球点燃！</div>
+        <div class="tip">魔怪与法术皆有<b>五行</b>：金克木、木克土、土克水、水克火、火克金。克制伤害 ×1.5，被克 ×0.5。</div>
         <div class="tip">魔怪贴身后会连续攻击剑客，头顶出现<b>红色叹号</b>即将出手；<b>威能</b>越高伤害越大，优先斩之！</div>
       </div>
       <div id="hero-select"></div>
       <div class="scene-row"><span>场景</span><div class="seg scene-select"></div></div>
-      <button id="btn-start" class="btn-main">御剑出发</button>
+      <div class="start-btns"><button id="btn-skills" class="btn-sub">技能配置</button><button id="btn-start" class="btn-main">御剑出发</button></div>
     </div>
 
     <div id="screen-result" class="screen hidden">
@@ -94,9 +95,12 @@
         <div class="row"><span>施法模式</span>
           <div class="seg" id="seg-mode"><button data-v="manual" class="on">手动</button><button data-v="auto" disabled>自动<small>后续开放</small></button></div>
         </div>
+        <button id="btn-skills-game" class="btn-sub">技能配置</button>
         <button id="btn-close-settings" class="btn-main small">继续</button>
       </div>
     </div>
+
+    <div id="skillpage" class="screen hidden"></div>
 
     <div id="rotate-tip">请竖屏游玩</div>
   </div>

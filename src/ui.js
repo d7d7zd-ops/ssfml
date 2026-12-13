@@ -1,4 +1,5 @@
 // 界面：左下角法轮（左手拨动切换法术）+ HUD
+import { ELEMENTS } from './skilldefs.js';
 const ICONS = {
   lightning: `<svg viewBox="0 0 64 64"><path d="M36 4 L14 36 H29 L24 60 L50 24 H34 Z" fill="#fff6a8" stroke="#2a4a8a" stroke-width="3.5" stroke-linejoin="round"/></svg>`,
   fireball: `<svg viewBox="0 0 64 64"><path d="M34 6 C38 18 52 22 50 40 C49 52 40 60 30 60 C18 60 12 50 14 40 C15 32 21 28 22 20 C27 26 28 30 28 34 C32 28 34 18 34 6 Z" fill="#ffd24a" stroke="#8a2a10" stroke-width="3.5" stroke-linejoin="round"/><path d="M31 34 C36 40 40 44 38 50 C36 55 26 55 24 50 C22 45 27 42 31 34 Z" fill="#fff4c0"/></svg>`,
@@ -29,8 +30,8 @@ export class SkillWheel {
     el.innerHTML = `
       <div class="wheel-base"></div>
       <div class="wheel-disk">${skills.map((s, i) => `
-        <div class="wheel-item" data-i="${i}" style="--c:${s.color}">
-          <div class="orb">${ICONS[s.id]}</div>
+        <div class="wheel-item" data-i="${i}" style="--c:${ELEMENTS[s.elem].color}">
+          <div class="orb"><span class="orb-char">${s.char}</span><i class="orb-el">${ELEMENTS[s.elem].name}</i></div>
           <div class="cd"></div><b class="cdt"></b>
         </div>`).join('')}
       </div>
@@ -122,18 +123,18 @@ export class SkillWheel {
       this.sel = n;
       this.items.forEach((it, i) => it.classList.toggle('on', i === n));
       const s = this.skills[n];
-      this.hubChar.textContent = s.short;
+      this.hubChar.textContent = s.char;
       this.hubName.textContent = s.name;
-      this.el.style.setProperty('--sel', s.color);
+      this.el.style.setProperty('--sel', ELEMENTS[s.elem].color);
       this.onChange(n);
     }
   }
 
   /** 冷却显示 */
-  updateCd(cd) {
+  updateCd(cd, cdMax = []) {
     cd.forEach((v, i) => {
-      const max = this.skills[i].cd;
-      const k = v > 0 ? v / max : 0;
+      const max = cdMax[i] || this.skills[i].cd;
+      const k = v > 0 ? Math.min(1, v / max) : 0;
       const [m, t] = this.cdEls[i];
       m.style.setProperty('--k', (k * 100).toFixed(1) + '%');
       m.style.opacity = k > 0 ? 1 : 0;
