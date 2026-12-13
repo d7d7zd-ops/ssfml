@@ -8,6 +8,7 @@ import { MonsterManager, HERO_Z, DEF_LINE, SPAWN_Z, LANE } from './monsters.js';
 import { SkillSystem } from './skills.js';
 import { SkillBook } from './skillbook.js';
 import { SkillPage } from './skillpage.js';
+import { skillIcon } from './icons.js';
 import { LEVEL_NAMES, ELEMENTS } from './skilldefs.js';
 import { SkillWheel, HUD } from './ui.js';
 import { initAudio, play as sfx, setSound } from './sfx.js';
@@ -572,4 +573,4 @@ const _t2 = new THREE.Vector3();
 frame();
 
 // 调试入口
-window.__game = { renderer, book, skillPage, G, monsters, skills, get hero() { return hero; }, setHero, setTheme, get world() { return world; }, startGame, startWave, camera };
+window.__game = { renderer, book, skillPage, skillIcon, G, monsters, skills, get hero() { return hero; }, setHero, setTheme, get world() { return world; }, startGame, startWave, camera };

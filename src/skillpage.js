@@ -1,5 +1,6 @@
 // 技能配置页：出战法轮、五行技能一览、境界与感悟、突破、测试工具
 import { SKILLS, SKILL_MAP, ELEMENTS, ELEM_ORDER, LEVEL_NAMES, XP_NEED, PAGE_NAME } from './skilldefs.js';
+import { skillIcon } from './icons.js';
 
 const STAT_LABELS = [
   ['dmg', '伤害', (v) => Math.round(v)],
@@ -74,7 +75,7 @@ export class SkillPage {
     const p = B.params(def.id);
     const picks = B.picks(def.id);
     const E = ELEMENTS[def.elem];
-    const orb = (s, cls = '') => `<span class="sp-orb ${cls}" style="--c:${ELEMENTS[s.elem].color}">${s.char}</span>`;
+    const orb = (s, cls = '') => `<span class="sp-orb ${cls}" style="--c:${ELEMENTS[s.elem].color}">${skillIcon(s.id, s.elem)}</span>`;
     const inSlot = lo.indexOf(def.id);
     const xpNow = B.xp(def.id);
     const xpNext = lv < 5 ? XP_NEED[lv] : XP_NEED[4];

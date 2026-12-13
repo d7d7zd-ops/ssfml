@@ -399,3 +399,15 @@ html, body {
 .start-btns { display: flex; gap: 10px; align-items: center; }
 .start-btns .btn-main { padding: 12px 30px; }
 .settings-panel .btn-sub { align-self: center; }
+
+/* ---------- 手绘图标 ---------- */
+.hd-icon { width: 100%; height: 100%; display: block; overflow: visible; }
+.wheel-item .orb { background: #fbf3dc; padding: 1px; overflow: visible; }
+.wheel-item .orb .hd-icon { width: 100%; height: 100%; }
+.wheel-item.on .orb { background: #fff8e4; }
+.hub-icon { width: 38px; height: 38px; display: block; margin-top: -2px; }
+.wheel-hub { justify-content: center; gap: 0; }
+.sp-orb { background: #fbf3dc; padding: 1px; overflow: visible; }
+.sp-orb .hd-icon { width: 100%; height: 100%; }
+.sp-orb.big { width: 56px; height: 56px; }
+.sp-orb { width: 40px; height: 40px; }
