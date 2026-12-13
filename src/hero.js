@@ -14,7 +14,11 @@ const C = {
   jade: 0x4fcf9f,
   red: 0xe04a3c,
   boot: 0x2c2c3e,
+  cape: 0xe8f4ff,
+  shawl: 0x7cc8f0,
 };
+// 天师配色：靛青道袍、金边、朱红腰带
+const TAO = { hair: 0x1a1824, robe: 0x2e3a6e, blue: 0xf2c14e, deepBlue: 0xb0302a, light: 0xf2d27a, cape: 0x24305a, shawl: 0xf2c14e, boot: 0x1a1a24 };
 
 /** 一把剑（剑尖朝 +y） */
 export function makeSword(scale = 1, bladeGlow = 0x3aa8e0, o = {}) {
@@ -118,6 +122,7 @@ const M = {
 export const HEROES = {
   female: { name: '剑仙 · 凌云', short: '凌', desc: '白衣御剑，剑心通明', color: '#3f8fd6' },
   male: { name: '剑客 · 萧然', short: '萧', desc: '斗笠麻衣 · 专属「醉仙壶」', color: '#b07a3a' },
+  taoist: { name: '天师 · 玄机', short: '玄', desc: '八卦为舟 · 专属「镇妖符」', color: '#3a4a9a' },
 };
 
 /** 酒葫芦模型（原点在葫芦颈，壶身朝 -y） */
@@ -148,10 +153,32 @@ export function makeGourd() {
   return g;
 }
 
+/** 符箓纸（黄纸朱砂），竖直平面 */
+let _talTex = null;
+export function talismanTexture() {
+  if (_talTex) return _talTex;
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f6d860'; g.fillRect(0, 0, 64, 128);
+  g.strokeStyle = '#c0302a'; g.lineWidth = 3; g.strokeRect(4, 4, 56, 120);
+  g.fillStyle = '#c0302a'; g.font = 'bold 30px "STKaiti","KaiTi","楷体",serif'; g.textAlign = 'center';
+  g.fillText('敕', 32, 40); g.fillText('令', 32, 74);
+  g.strokeStyle = '#c0302a'; g.lineWidth = 3; g.beginPath();
+  g.moveTo(32, 84); g.bezierCurveTo(10, 96, 54, 104, 26, 120); g.stroke();
+  _talTex = new THREE.CanvasTexture(c);
+  _talTex.colorSpace = THREE.SRGBColorSpace;
+  return _talTex;
+}
+export function talismanMesh(s = 1) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.4 * s, 0.8 * s), new THREE.MeshBasicMaterial({ map: talismanTexture(), side: THREE.DoubleSide }));
+  return m;
+}
+
 export class Hero {
   constructor(style = 'female') {
     this.style = style;
-    this.trailColor = style === 'male' ? 0xbff0c8 : 0x8fe4ff;
+    this.trailColor = style === 'male' ? 0xbff0c8 : style === 'taoist' ? 0xffe08a : 0x8fe4ff;
     this.root = new THREE.Group();
     this.bob = new THREE.Group();
     this.root.add(this.bob);
@@ -171,6 +198,15 @@ export class Hero {
       this.buildSword({ blade: 0xd5dde0, spine: 0xa9c4cc, guard: 0x9a7438, gem: 0x3a3030, hilt: 0x2a2420, pommel: 0x9a7438, tassel: M.cord, glowK: 0.25 }, 0x8fe8c0);
       this.buildBodyMale();
       this.buildHeadMale();
+    } else if (style === 'taoist') {
+      // 复用剑仙身形，临时换上天师配色
+      const saved = { ...C };
+      Object.assign(C, TAO);
+      this.buildDisk();
+      this.buildBody();
+      this.buildHead();
+      Object.assign(C, saved);
+      this.buildTaoistExtras();
     } else {
       this.buildSword();
       this.buildBody();
@@ -237,7 +273,7 @@ export class Hero {
       this.ribbons.push(r);
     }
     // 披风：白底蓝边，从背后垂落飘动
-    const cape = new Ribbon({ length: 1.5, width: 0.72, segs: 12, color: 0xe8f4ff, opacity: 0.97, droop: 0.75, sway: 0.12, phase: 0.5, side: 0, twist: 0.12 });
+    const cape = new Ribbon({ length: 1.5, width: 0.72, segs: 12, color: C.cape, opacity: 0.97, droop: 0.75, sway: 0.12, phase: 0.5, side: 0, twist: 0.12 });
     cape.mesh.position.set(0, 1.4, 0.24);
     f.add(cape.mesh);
     this.ribbons.push(cape);
@@ -250,7 +286,7 @@ export class Hero {
     this.armL = this.makeArm(-1);
     // 披帛：从双肘向后飘
     for (const sd of [-1, 1]) {
-      const r = new Ribbon({ length: 1.7, width: 0.15, color: 0x7cc8f0, opacity: 0.8, droop: 0.45, sway: 0.3, phase: sd * 2.1, side: sd * 0.6 });
+      const r = new Ribbon({ length: 1.7, width: 0.15, color: C.shawl, opacity: 0.8, droop: 0.45, sway: 0.3, phase: sd * 2.1, side: sd * 0.6 });
       r.mesh.position.set(sd * 0.5, 1.05, 0.1);
       f.add(r.mesh);
       this.ribbons.push(r);
@@ -479,20 +515,89 @@ export class Hero {
     }
   }
 
+  /** 天师坐骑：旋转的八卦盘 */
+  buildDisk() {
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = '#2a1a3a'; g.beginPath(); g.arc(128, 128, 126, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#f2c14e'; g.lineWidth = 6; g.beginPath(); g.arc(128, 128, 120, 0, Math.PI * 2); g.stroke();
+    // 八卦爻
+    const tri = ['111', '110', '101', '100', '011', '010', '001', '000'];
+    tri.forEach((t, i) => {
+      g.save(); g.translate(128, 128); g.rotate((i / 8) * Math.PI * 2);
+      for (let k = 0; k < 3; k++) {
+        const y = -100 + k * 11;
+        g.fillStyle = '#f6d87a';
+        if (t[k] === '1') g.fillRect(-22, y, 44, 7);
+        else { g.fillRect(-22, y, 18, 7); g.fillRect(4, y, 18, 7); }
+      }
+      g.restore();
+    });
+    // 太极
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(128, 128, 48, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#1a1424'; g.beginPath(); g.arc(128, 128, 48, -Math.PI / 2, Math.PI / 2); g.fill();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(128, 152, 24, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#1a1424'; g.beginPath(); g.arc(128, 104, 24, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#ffffff'; g.beginPath(); g.arc(128, 104, 7, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#1a1424'; g.beginPath(); g.arc(128, 152, 7, 0, Math.PI * 2); g.fill();
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const disk = new THREE.Group();
+    disk.position.set(0, -0.08, 0);
+    this.bob.add(disk);
+    part(new THREE.CylinderGeometry(1.0, 0.92, 0.14, 32), toon(0x3a2a4a), { parent: disk, outline: 0.03 });
+    const top = new THREE.Mesh(new THREE.CircleGeometry(0.98, 32), new THREE.MeshBasicMaterial({ map: tex }));
+    top.rotation.x = -Math.PI / 2;
+    top.position.y = 0.075;
+    disk.add(top);
+    part(new THREE.TorusGeometry(1.0, 0.05, 6, 40), toon(0xf2c14e, { emissive: 0x8a5a00, emissiveIntensity: 0.4 }), { parent: disk, rot: [Math.PI / 2, 0, 0], outline: 0.015 });
+    this.rideSword = disk;
+    this.disk = disk;
+    const gl = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), new THREE.MeshBasicMaterial({ map: radialTexture(), color: 0xffd060, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }));
+    gl.rotation.x = -Math.PI / 2;
+    gl.position.y = -0.2;
+    this.bob.add(gl);
+    this.swordGlow = gl;
+  }
+
+  /** 天师：莲花冠、拂尘 */
+  buildTaoistExtras() {
+    const head = this.head;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      part(new THREE.SphereGeometry(0.1, 8, 6), toon(0xf2c14e, { emissive: 0x6a4a00, emissiveIntensity: 0.3 }), { parent: head, pos: [Math.cos(a) * 0.16, 1.2, 0.08 + Math.sin(a) * 0.16], scale: [0.6, 1.4, 0.6], rot: [Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5], outline: 0.012 });
+    }
+    // 拂尘：握在左手
+    const g = new THREE.Group();
+    g.position.set(0, -0.68, 0);
+    g.rotation.x = -0.95; // 抵消手臂前抬，让拂尘自然下垂
+    this.armL.add(g);
+    part(new THREE.CylinderGeometry(0.03, 0.035, 0.5, 6), 0x6a3a1a, { parent: g, pos: [0, 0.15, 0], outline: 0.012 });
+    part(new THREE.SphereGeometry(0.05, 8, 6), 0xf2c14e, { parent: g, pos: [0, -0.1, 0], outline: 0.01 });
+    // 拂尘丝：一束细长白丝
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      part(new THREE.CylinderGeometry(0.035, 0.012, 0.75, 4), toon(0xffffff), { parent: g, pos: [Math.cos(a) * 0.04, -0.5, Math.sin(a) * 0.04], rot: [Math.sin(a) * 0.12, 0, Math.cos(a) * 0.12], outline: false });
+    }
+    this.whisk = g;
+  }
+
   buildHalo() {
-    // 背后剑阵：三柄灵剑 + 光环，代表飞剑术
+    // 背后剑阵：三柄灵剑 + 光环，代表飞剑术（天师为三道符箓）
     const halo = new THREE.Group();
     halo.position.set(0, 3.25, 0.35);
     this.bob.add(halo);
     this.halo = halo;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.022, 6, 40), glow(0x7fe0ff, 0.6));
+    const tao = this.style === 'taoist';
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.022, 6, 40), glow(tao ? 0xffd060 : 0x7fe0ff, 0.6));
     halo.add(ring);
     this.haloRing = ring;
     this.haloSwords = [];
     for (let i = 0; i < 3; i++) {
       const pv = new THREE.Group();
-      const sw = makeSword(0.3, 0x5fd0ff);
-      sw.position.y = 0.3;
+      const sw = tao ? talismanMesh(0.55) : makeSword(0.3, 0x5fd0ff);
+      sw.position.y = tao ? 0.45 : 0.3;
       pv.add(sw);
       halo.add(pv);
       this.haloSwords.push(pv);
@@ -557,6 +662,8 @@ export class Hero {
     this.bob.rotation.x = 0.12 + Math.sin(t * 2 + 0.5) * 0.03; // 微微后仰，便于镜头看到身形
     this.shadow.scale.set(0.8 - Math.sin(t * 2) * 0.05, 1.4, 1);
     this.swordGlow.material.opacity = 0.6 + Math.sin(t * 6) * 0.15;
+    if (this.disk) this.disk.rotation.y += dt * 0.8;
+    if (this.whisk) this.whisk.rotation.z = Math.sin(t * 2.4) * 0.25;
 
     // 施法动作
     if (this.castT > 0) this.castT -= dt;

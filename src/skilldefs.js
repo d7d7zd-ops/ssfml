@@ -303,9 +303,26 @@ export const SKILLS = [
   },
 ];
 
+SKILLS.push({
+  id: 'talisman', name: '镇妖符', elem: 'earth', char: '符', anim: 'cast', cd: 2.4, hero: 'taoist',
+  desc: '掷出镇妖符贴在魔怪身上：定身片刻后符力爆发，镇压周围群妖。',
+  base: { dmg: 120, r: 2.2, stun: 1.2, delay: 1.0, n: 1, chain: 0 },
+  tiers: [
+    [o('双符', '同时贴两张符', { a: { n: 1 } }), DMG(1.35, '符力'), o('急急如律令', '爆发等待减半', { m: { delay: 0.5 } })],
+    [CD(), o('连环符', '爆发后在附近魔怪身上再贴一张', { a: { chain: 1 } }), KEB('水')],
+    [o('镇魂', '被贴符的魔怪易伤 30%', { s: { vuln: [0.3, 2] } }), o('符阵', '爆发范围 +40%', { m: { r: 1.4 } }), CRIT],
+    [REPEAT('再掷', '0.4 秒后再掷一张'), o('符火', '爆发处留下符阵 3 秒', { s: { field: { dur: 3, tick: 0.5, dmgK: 0.12 } } }), o('三符', '再多贴两张', { a: { n: 2 } })],
+  ],
+  breaks: [
+    o('天罡符阵', '符 +4 张，范围 ×1.4', { a: { n: 4 }, m: { r: 1.4 } }),
+    o('五雷正法', '符力爆发时降下五道天雷', { s: { thunder5: true }, a: { chain: 1 } }),
+  ],
+});
+
 export const SKILL_MAP = Object.fromEntries(SKILLS.map((s) => [s.id, s]));
 
 export const DEFAULT_LOADOUT = {
   female: ['sword', 'lightning', 'fireball', 'icicle'],
   male: ['sword', 'lightning', 'fireball', 'gourd'],
+  taoist: ['talisman', 'lightning', 'fireball', 'icicle'],
 };

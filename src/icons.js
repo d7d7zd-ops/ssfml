@@ -109,6 +109,14 @@ const ART = {
     <path d="M17 44 h30 v16 h-30 z" fill="#c0392b" ${ink(2)}/>
     <text x="32" y="57" text-anchor="middle" font-size="13" font-weight="900" fill="#ffe9a0" font-family="KaiTi,STKaiti,serif">镇</text>`,
 
+  talisman: () => `<g transform="rotate(-12 32 32)"><path d="M20 6 h24 v52 h-24 z" fill="#f6d860" ${ink(2.2)}/>
+    <path d="M23 9 h18 v46 h-18 z" fill="none" stroke="#c0302a" stroke-width="1.6"/>
+    <text x="32" y="26" text-anchor="middle" font-size="12" font-weight="900" fill="#c0302a" font-family="KaiTi,STKaiti,serif">敕</text>
+    <text x="32" y="40" text-anchor="middle" font-size="12" font-weight="900" fill="#c0302a" font-family="KaiTi,STKaiti,serif">令</text>
+    <path d="M32 44 C24 47 40 50 30 55" fill="none" stroke="#c0302a" stroke-width="1.8" stroke-linecap="round"/></g>
+    ${sparkle(12, 16, 0.8, '#fff3a0')}${sparkle(52, 48, 0.7, '#fff3a0')}
+    <path d="M48 12 l6 -6 M50 20 l8 -2" ${ink(1.8)} opacity="0.7"/>`,
+
   wall: () => `<path d="M8 56 L8 38 L18 34 L18 56 Z" fill="#a8825a" ${ink(2)}/>
     <path d="M18 56 L18 30 L32 26 L33 56 Z" fill="#b8926a" ${ink(2)}/>
     <path d="M33 56 L32 28 L46 32 L46 56 Z" fill="#9a7650" ${ink(2)}/>

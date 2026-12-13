@@ -563,7 +563,8 @@ export class MonsterManager {
     if (m.drunkT > 0) mult *= 1 + m.drunkK; // 醉酒易伤
     if (m.st.vulnT > 0) mult *= 1 + m.st.vulnK;
     if (m.st.freezeT > 0 && m.frozenVulnK) mult *= 1 + m.frozenVulnK;
-    const dmg = Math.max(1, Math.round(amount * mult * (crit ? 2 : 1) * rnd(0.9, 1.1)));
+    if (this.stunVuln && m.st.stunT > 0) mult *= 1 + this.stunVuln; // 不动明王
+    const dmg = Math.max(1, Math.round(amount * mult * (crit ? (o.critMul || 2) : 1) * rnd(0.9, 1.1)));
     m.hp -= dmg;
     m.flashT = 0.12;
     m.bar.visible = true;

@@ -14,6 +14,8 @@ import { SkillWheel, HUD } from './ui.js';
 import { initAudio, play as sfx, setSound } from './sfx.js';
 import { CHAPTERS, TRIAL, SPEAKERS, sectionsOf } from './story.js';
 import { WorldMap } from './mapview.js';
+import { Talents } from './talents.js';
+import { TalentPage } from './talentpage.js';
 import { Campaign } from './campaign.js';
 import { Dialog } from './dialog.js';
 import { AllyManager } from './ally.js';
@@ -35,7 +37,10 @@ const nodeUnlocked = (no, k) => {
 };
 const saveProgress = () => { try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)); } catch { /* 忽略 */ } };
 const clearedCount = () => progress.cleared.length;
-const maxHp = () => 120 + 10 * clearedCount();
+const talents = new Talents();
+let heroStyle = 'female';
+const TS = () => talents.stats(heroStyle);
+const maxHp = () => { const t = TS(); return Math.round((120 + 10 * clearedCount() + (t.hp || 0)) * (1 + (t.hpPct || 0))); };
 const unlocked = (no) => progress.unlockAll || no === 1 || progress.cleared.includes(no - 1);
 
 const app = document.getElementById('app');
@@ -57,7 +62,6 @@ if (params.get('scene')) trialTheme = params.get('scene');
 if (!THEMES[trialTheme]) trialTheme = 'clouds';
 let theme = trialTheme;
 let world = new World(scene, theme);
-let heroStyle = 'female';
 try { heroStyle = localStorage.getItem('ssfml.hero') || 'female'; } catch { /* 忽略 */ }
 if (params.get('hero')) heroStyle = params.get('hero');
 if (!HEROES[heroStyle]) heroStyle = 'female';
@@ -98,6 +102,29 @@ skills.onHeal = heal;
 
 // 境界提升提示
 const lvToast = document.getElementById('lvtoast');
+talents.onLevel = (style, lv) => {
+  if (style !== heroStyle) return;
+  updateHeroPanel();
+  lvToast.textContent = `${HEROES[style].name} 升至 Lv${lv}！获得天赋点（暂停 → 天赋）`;
+  lvToast.classList.remove('show'); void lvToast.offsetWidth; lvToast.classList.add('show');
+  if (hero && G.state === 'play') {
+    fx.ring(hero.root.position.clone().setY(0.2), { color: 0xffe080, from: 0.5, to: 6, life: 0.6 });
+    fx.spark(hero.getChestPos(new THREE.Vector3()), 30, { color: 0xffe080, speed: 5, size: 0.5, up: 3 });
+  }
+};
+/** 天赋生效：法术、魔怪易伤、气血上限 */
+function applyTalents() {
+  const t = TS();
+  skills.setTalents(t);
+  monsters.stunVuln = t.stunVuln || 0;
+  const old = G.maxHp;
+  G.maxHp = maxHp();
+  if (G.state === 'play') { G.hp = Math.min(G.maxHp, G.hp + Math.max(0, G.maxHp - old)); hud.setHP(G.hp, G.maxHp, G.shield); }
+}
+function updateHeroPanel() {
+  const info = HEROES[heroStyle];
+  document.querySelector('#hero-panel .name').textContent = `${info.name} Lv${talents.hero(heroStyle).lv}`;
+}
 book.onLevel = (def, lv) => {
   lvToast.textContent = `${def.name} · ${LEVEL_NAMES[lv - 1]}！${lv < 6 ? '已解锁新感悟（暂停 → 技能配置）' : '突破通神'}`;
   lvToast.classList.remove('show');
@@ -118,7 +145,8 @@ function setHero(style) {
   skills.setHero(hero);
   wheel?.setSkills(skills.list);
   const info = HEROES[style];
-  document.querySelector('#hero-panel .name').textContent = info.name;
+  updateHeroPanel();
+  applyTalents();
   document.querySelector('#hero-panel .portrait span').textContent = info.short;
   document.querySelector('#hero-panel .portrait').style.setProperty('--hc', info.color);
   document.querySelectorAll('.hero-card').forEach((b) => b.classList.toggle('on', b.dataset.h === style));
@@ -127,7 +155,7 @@ function setHero(style) {
 const selEl = document.getElementById('hero-select');
 selEl.innerHTML = Object.entries(HEROES).map(([k, h]) => `
   <button class="hero-card" data-h="${k}" style="--hc:${h.color}">
-    <span class="hc-ava">${h.short}</span><b>${h.name}</b><small>${h.desc}</small>
+    <span class="hc-ava">${h.short}</span><b>${h.name}</b><small>${h.desc}</small><i class="hc-lv">Lv${talents.hero(k).lv}</i>
   </button>`).join('');
 selEl.querySelectorAll('.hero-card').forEach((b) => b.addEventListener('click', () => setHero(b.dataset.h)));
 setHero(heroStyle);
@@ -263,9 +291,23 @@ document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play') openSettings(); });
 
 // ---------------- 受伤 ----------------
-function hurt(dmg, from) {
+function hurt(dmg, from, attacker) {
   if (G.state !== 'play') return;
+  if (G.invulT > 0) return;
+  const t = TS();
   if (skills.guardT > 0) dmg = Math.max(1, Math.round(dmg * 0.5));
+  if (t.dr) dmg = Math.max(1, Math.round(dmg * (1 - Math.min(0.6, t.dr))));
+  // 以血还血：反伤近战攻击者
+  if (attacker && t.thorns) monsters.damage(attacker, t.thorns, { elem: 'metal', critRate: 0, quiet: true });
+  // 护盾先吸收
+  if (G.shield > 0) {
+    const a = Math.min(G.shield, dmg);
+    G.shield -= a;
+    dmg -= a;
+    fx.number(hero.getChestPos(new THREE.Vector3()).setY(3), '盾 -' + a, 'break');
+    hud.setHP(G.hp, G.maxHp, G.shield);
+    if (dmg <= 0) return;
+  }
   const big = dmg >= 9;
   G.hp -= dmg;
   G.hitStop = big ? 0.12 : 0.06;
@@ -283,13 +325,28 @@ function hurt(dmg, from) {
   G.barrierT = 0.3;
   sfx(big ? 'hurtBig' : 'hurt');
   navigator.vibrate?.(big ? [40, 30, 60] : 30);
-  if (G.hp <= 0) { gameOver(); return; }
+  if (G.hp <= 0) {
+    // 金刚不坏 / 凤凰涅槃：每节一次
+    if (t.deathless && !G.usedDeathless) {
+      G.usedDeathless = true; G.hp = 1; G.invulT = 2;
+      hud.showBanner('金刚不坏', '免死一次，无敌 2 秒', 1500);
+      fx.ring(hero.root.position.clone().setY(0.2), { color: 0xffe080, from: 1, to: 8, life: 0.6 });
+    } else if (t.phoenix && !G.usedPhoenix) {
+      G.usedPhoenix = true; G.hp = Math.round(G.maxHp * 0.5); G.invulT = 1.5;
+      hud.showBanner('凤凰涅槃', '浴火重生！', 1500);
+      const c = new THREE.Vector3(0, 0.3, HERO_Z);
+      fx.spark(c.clone().setY(1.5), 80, { color: 0xff7a20, speed: 12, size: 0.8, up: 3 });
+      fx.flash(c, 0xff8030, 200, 0.5);
+      for (const m of monsters.inRadius(c, 8)) monsters.damage(m, 200, { elem: 'fire', critRate: 0, knock: new THREE.Vector3(0, 0, -8) });
+    } else { gameOver(); return; }
+    hud.setHP(G.hp, G.maxHp, G.shield);
+  }
   // 剑气反震：3 秒内被打 4 下，自动震开身边魔怪（冷却 10 秒）
   G.recentHits = (G.recentHits || []).filter((t) => G.time - t < 3);
   G.recentHits.push(G.time);
   if (G.recentHits.length >= 4 && G.time >= (G.repelReady || 0)) {
     G.recentHits = [];
-    G.repelReady = G.time + 10;
+    G.repelReady = G.time + 10 * (1 - (t.repelCd || 0));
     setTimeout(repel, 150);
   }
 }
@@ -304,14 +361,14 @@ function repel() {
   sfx('hurtBig');
   for (const m of monsters.inRadius(c, 6)) {
     if (m.type === 'boss') continue;
-    monsters.damage(m, 60, { kind: 'sword', knock: new THREE.Vector3(m.root.position.x * 0.8, 0, -9) });
+    monsters.damage(m, 60 * (1 + (TS().repelDmg || 0)), { kind: 'sword', knock: new THREE.Vector3(m.root.position.x * 0.8, 0, -9) });
     m.atkPhase = null;
     monsters.showAlert(m, false);
   }
 }
 
 // ---------------- 魔怪 / 首领事件 ----------------
-monsters.on('melee', (m) => hurt(m.dmg, m.root.position));
+monsters.on('melee', (m) => hurt(m.dmg, m.root.position, m));
 monsters.on('windup', () => sfx('warn'));
 monsters.on('shotHit', (s) => {
   if (s.noDmg) { fx.spark(s.pos, 18, { color: s.color, speed: 5, size: 0.4 }); return; }
@@ -323,6 +380,12 @@ monsters.on('shotHit', (s) => {
 });
 monsters.on('kill', (m) => {
   if (m.lastSrc) book.addXp(m.lastSrc, 2);
+  if (G.state === 'play') {
+    const t = TS();
+    talents.addXp(heroStyle, m.type === 'boss' ? (m.spec?.mini ? 15 : 40) : 1);
+    if (t.healKill && m.type !== 'totem') heal(t.healKill);
+    if (t.cdKill) for (let i = 0; i < skills.cd.length; i++) skills.cd[i] = Math.max(0, skills.cd[i] - t.cdKill);
+  }
   if (m.type === 'boss') {
     hud.showBoss(false);
     hud.showCharge(false);
@@ -445,6 +508,7 @@ const campaign = new Campaign({
     el.querySelector('.btn-main').onclick = () => { el.classList.add('hidden'); G.talking = false; done(); };
   },
   onSection() {
+    G.shield = TS().shield || 0;
     if (G.state !== 'play' || G.hp >= G.maxHp) return;
     const n = Math.round(G.maxHp * 0.25);
     G.hp = Math.min(G.maxHp, G.hp + n);
@@ -456,6 +520,7 @@ const campaign = new Campaign({
     world.setPace(0.3);
     allies.clear();
     if (ch.trial) { showResult(true); return; }
+    talents.addXp(heroStyle, 30);
     const key = `${ch.no}-${ch.sectionIndex}`;
     const fresh = !progress.nodes.includes(key);
     if (fresh) progress.nodes.push(key);
@@ -484,14 +549,21 @@ function startGame(ch) {
   dialog.clear();
   allies.clear();
   G.chapter = ch;
+  applyTalents();
   G.maxHp = maxHp();
+  G.shield = TS().shield || 0;
+  G.usedDeathless = false;
+  G.usedPhoenix = false;
+  G.invulT = 0;
+  G.regenAcc = 0;
+  G.famT = 1;
   skills.dmgBonus = 1 + 0.05 * clearedCount();
   Object.assign(G, { state: 'play', paused: false, talking: false, qte: false, hitStop: 0, heartT: 0, recentHits: [], repelReady: 0, hp: G.maxHp, kills: 0, combo: 0, time: 0, slowT: 0 });
   fogT = 0;
   fogEl.classList.remove('on');
   setTheme(ch.trial ? trialTheme : ch.scene);
   world.setPace(1);
-  hud.setHP(G.hp, G.maxHp);
+  hud.setHP(G.hp, G.maxHp, G.shield);
   hud.setKills(0);
   hud.showBoss(false);
   hud.showCharge(false);
@@ -576,6 +648,22 @@ document.getElementById('btn-quit').addEventListener('click', () => {
   openChapters(G.chapter?.no, G.chapter?.sectionIndex);
 });
 
+const talentPage = new TalentPage(document.getElementById('talentpage'), talents);
+talentPage.heroName = () => HEROES[heroStyle].name;
+let talentFromGame = false;
+talentPage.onClose = () => {
+  applyTalents();
+  updateHeroPanel();
+  document.querySelectorAll('.hc-lv').forEach((el, i) => { el.textContent = 'Lv' + talents.hero(Object.keys(HEROES)[i]).lv; });
+  if (talentFromGame) { G.paused = false; talentFromGame = false; }
+};
+document.getElementById('btn-talents').addEventListener('click', () => talentPage.open(heroStyle));
+document.getElementById('btn-talents-game').addEventListener('click', () => {
+  settingsEl.classList.add('hidden');
+  talentFromGame = true;
+  talentPage.open(heroStyle);
+});
+
 const skillPage = new SkillPage(document.getElementById('skillpage'), book);
 let pageFromGame = false;
 skillPage.onClose = () => {
@@ -603,6 +691,23 @@ document.querySelectorAll('#seg-sound button').forEach((b) => b.addEventListener
 let savedSound = 'on';
 try { savedSound = localStorage.getItem('ssfml.sound') || 'on'; } catch { /* 忽略 */ }
 applySound(savedSound);
+
+// ---------------- 剑灵（天赋）：环绕剑客，定时出击 ----------------
+const FAMILIAR_DEF = { id: 'familiar', elem: 'metal' };
+function updateFamiliar(dt) {
+  const a = G.time * 2.5;
+  const c = hero.root.position;
+  fx.glow.emit(_t.set(c.x + Math.cos(a) * 1.6, 2.6 + Math.sin(a * 2) * 0.3, c.z + Math.sin(a) * 1.2), _t2.set(0, 0, 0), { color: 0x9ff4ff, life: 0.35, size: 0.7, alpha: 0.9 });
+  G.famT -= dt;
+  if (G.famT > 0) return;
+  G.famT = 1.4;
+  const ms = monsters.list.filter((m) => !m.dead && m.state !== 'enter' && m.root.position.z > -24);
+  if (!ms.length) return;
+  ms.sort((x, y) => y.root.position.z - x.root.position.z);
+  const tgt = ms[0];
+  const from = _t.set(c.x + Math.cos(a) * 1.6, 2.6, c.z + Math.sin(a) * 1.2).clone();
+  skills.lob(from, tgt.center(new THREE.Vector3()), 0x9ff4ff, 0.35, 0.25, 0.4, (q) => skills.explosion(q.setY(0), 1.0, 40 * skills.dmgBonus, FAMILIAR_DEF, { crit: 0.1 }, { sparks: 10, shake: 0 }));
+}
 
 // ---------------- 主循环 ----------------
 const VIEW = params.get('view');
@@ -636,6 +741,14 @@ function frame() {
   const scroll = world.playScroll;
   if (G.state === 'play' && dt > 0) {
     G.time += dt;
+    const t = TS();
+    if (G.invulT > 0) G.invulT -= dt;
+    skills.lowHp = G.hp < G.maxHp * 0.5;
+    if (t.regen && G.hp < G.maxHp) {
+      G.regenAcc += t.regen * dt;
+      if (G.regenAcc >= 1) { const n = Math.floor(G.regenAcc); G.regenAcc -= n; G.hp = Math.min(G.maxHp, G.hp + n); hud.setHP(G.hp, G.maxHp, G.shield); }
+    }
+    if (t.familiar) updateFamiliar(dt);
     campaign.update(dt);
     if (G.comboT > 0) { G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
   }
@@ -672,6 +785,6 @@ frame();
 
 // 调试入口
 window.__game = {
-  renderer, book, skillPage, skillIcon, G, monsters, skills, campaign, dialog, allies, progress, CHAPTERS, TRIAL, startSection, worldMap,
+  renderer, book, skillPage, skillIcon, G, monsters, skills, campaign, dialog, allies, progress, CHAPTERS, TRIAL, startSection, worldMap, talents, talentPage,
   get hero() { return hero; }, setHero, setTheme, get world() { return world; }, startGame, camera,
 };

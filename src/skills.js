@@ -1,7 +1,7 @@
 // 技能系统：五行十五法（+ 男剑客专属醉仙壶）。数值与感悟见 skilldefs.js，成长见 skillbook.js
 import * as THREE from 'three';
 import { radialTexture, ringTexture, bake, toon, part } from './toon.js';
-import { makeSword, makeGourd } from './hero.js';
+import { makeSword, makeGourd, talismanTexture } from './hero.js';
 import { SKILL_MAP, ELEMENTS } from './skilldefs.js';
 import { DEF_LINE, HERO_Z } from './monsters.js';
 
@@ -113,6 +113,12 @@ export class SkillSystem {
     this.guardT = 0;
     this.gourdsOut = 0;
     this.dmgBonus = 1; // 主线成长带来的全伤害加成
+    this.T = {}; // 天赋效果
+    this.lowHp = false;
+    this.rot = { elem: null, stacks: 0 };
+    this.castCount = 0;
+    this.leechAcc = 0;
+    this.harmony = false;
     this.onHeal = null; // (n) => void
     monsters.on('wallHit', (w, m) => this.wallHit(w, m));
     monsters.on('nova', (m) => this.explosion(m.center(new THREE.Vector3()), 2.2, 60, SKILL_MAP.frost, { freeze: 1 }, { color: 0xbfe8ff, ring: 0x9fdcff }));
@@ -130,7 +136,56 @@ export class SkillSystem {
     this.cd = this.list.map(() => 0);
     this.cdMax = this.list.map((d) => d.cd);
     this.locked = this.list.map(() => 0);
+    this.refreshHarmony();
     this.current = Math.min(this.current, this.list.length - 1);
+  }
+
+  /** 设置天赋效果 */
+  setTalents(T) {
+    this.T = T || {};
+    this.refreshHarmony();
+  }
+
+  refreshHarmony() {
+    this.harmony = new Set(this.list.map((d) => d.elem)).size >= 4;
+  }
+
+  /** 把天赋叠加到技能参数上 */
+  applyTalents(def, p) {
+    const T = this.T, e = def.elem;
+    const cdCut = (T.cd_all || 0) + (T['cd_' + e] || 0) + (this.lowHp ? T.cdLow || 0 : 0);
+    p.cd *= Math.max(0.35, 1 - cdCut);
+    p.crit = (p.crit || 0) + (T.crit_all || 0) + (T['crit_' + e] || 0);
+    const area = 1 + (T['area_' + e] || 0);
+    if (p.r) p.r *= area;
+    if (p.w) p.w *= area;
+    if (T['ke_' + e]) p.keBonus = (p.keBonus || 0) + T['ke_' + e];
+    if (T.proj_metal && e === 'metal' && p.n) p.n += T.proj_metal * (def.id === 'swordrain' ? 4 : 1);
+    if (T.chain && def.id === 'lightning') p.chain += T.chain;
+    const dur = 1 + (T['dur_' + e] || 0);
+    if (dur > 1) {
+      if (p.root) p.root *= dur;
+      if (p.freeze) p.freeze *= dur;
+      if (p.stun) p.stun *= dur;
+      if (p.slow) p.slow = [p.slow[0], p.slow[1] * dur];
+    }
+    if (e === 'fire') {
+      if (T.burnAdd && !p.burn) p.burn = [T.burnAdd, 3];
+      if (T.burnMul && p.burn) p.burn = [p.burn[0] * (1 + T.burnMul), p.burn[1]];
+      if (T.spread) p.spread = true;
+    }
+    if (T.nova && e === 'water') p.nova = true;
+    if (T.freezeOnSlow && p.slow && !p.freeze) p.freeze = T.freezeOnSlow;
+    return p;
+  }
+
+  /** 天赋带来的伤害倍率 */
+  dmgMul(elem) {
+    const T = this.T;
+    let k = this.dmgBonus * (1 + (T.dmg_all || 0) + (T['dmg_' + elem] || 0));
+    if (T.rotation) k *= 1 + this.rot.stacks * T.rotation;
+    if (T.harmony && this.harmony) k *= 1 + T.harmony;
+    return k;
   }
 
   ready(i = this.current) { return this.cd[i] <= 0 && !(this.locked?.[i] > 0); }
@@ -142,11 +197,37 @@ export class SkillSystem {
     const i = this.current;
     if (!this.ready(i)) return false;
     const def = this.list[i];
-    const p = this.book.params(def.id);
+    const p = this.applyTalents(def, this.book.params(def.id));
     this.cd[i] = p.cd;
     this.cdMax[i] = p.cd;
     this.hero.cast(def.anim, target);
+    // 五行轮转：换五行施法叠层
+    if (this.T.rotation) this.rot = def.elem !== this.rot.elem ? { elem: def.elem, stacks: Math.min(5, this.rot.stacks + 1) } : { elem: def.elem, stacks: 0 };
     this.fire(def, p, target.clone());
+    const T = this.T;
+    // 再施放：万剑朝宗 / 一气化三清
+    const echo = (T.echo_all || 0) + (T['echo_' + def.elem] || 0);
+    if (echo && Math.random() < echo) {
+      this.after(0.3, () => this.run(def, p, target.clone(), { rep: true }));
+      this.fx.number(this.hero.getChestPos(new THREE.Vector3()).setY(3.6), '再施放', 'warn');
+    }
+    // 潮生潮落：水系冷却重置
+    if (def.elem === 'water' && T.reset_water && Math.random() < T.reset_water) this.cd[i] = 0;
+    // 泰山压顶：土系额外落石
+    if (def.elem === 'earth' && T.extraRock && Math.random() < T.extraRock) {
+      const rp = this.applyTalents(SKILL_MAP.rock, this.book.params('rock'));
+      this.after(0.25, () => this.dropRock(SKILL_MAP.rock, rp, target.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 0, (Math.random() - 0.5) * 2))));
+    }
+    // 震卦天雷：每施法若干次自动劈最强敌人
+    this.castCount++;
+    if (T.thunderEvery && this.castCount % Math.round(T.thunderEvery) === 0) {
+      const M = this.monsters;
+      const tgt = (M.boss && !M.boss.dead && M.boss.state !== 'enter') ? M.boss : M.list.filter((m) => !m.dead).sort((a, b) => b.hp - a.hp)[0];
+      if (tgt) {
+        const lp = this.applyTalents(SKILL_MAP.lightning, this.book.params('lightning'));
+        this.after(0.2, () => this.sk_lightning(SKILL_MAP.lightning, { ...lp, dmg: lp.dmg * 1.5 }, tgt.root.position.clone()));
+      }
+    }
     this.book.addXp(def.id, 1);
     return true;
   }
@@ -179,7 +260,12 @@ export class SkillSystem {
   hit(m, dmg, def, p, extra = {}) {
     const M = this.monsters;
     if (m.dead) return;
-    M.damage(m, dmg * this.dmgBonus, { elem: def.elem, src: def.id, critRate: p.crit, keBonus: p.keBonus, knock: extra.knock, quiet: extra.quiet });
+    M.damage(m, dmg * this.dmgMul(def.elem), { elem: def.elem, src: def.id, critRate: p.crit, critMul: 2 + (this.T.critDmg || 0), keBonus: p.keBonus, knock: extra.knock, quiet: extra.quiet });
+    // 春风化雨：木系命中回复
+    if (this.T.leech_wood && def.elem === 'wood') {
+      this.leechAcc += this.T.leech_wood;
+      if (this.leechAcc >= 1) { const n = Math.floor(this.leechAcc); this.leechAcc -= n; this.onHeal?.(n); }
+    }
     if (!extra.noStatus) {
       M.applyStatus(m, {
         slow: p.slow, stun: p.stun, freeze: p.freeze, root: p.root, vuln: p.vuln, nova: p.nova, spread: p.spread, src: def.id,
@@ -907,6 +993,77 @@ export class SkillSystem {
         this.pools.splice(i, 1);
       }
     }
+  }
+
+  // ================= 天师专属：镇妖符 =================
+  sk_talisman(def, p, target) {
+    const M = this.monsters;
+    const n = Math.round(p.n);
+    const picked = new Set();
+    for (let i = 0; i < n; i++) {
+      let m = M.nearest(target, 3 + i, picked);
+      if (m) picked.add(m);
+      const to = m ? m.center(new THREE.Vector3()) : target.clone().add(new THREE.Vector3((i - (n - 1) / 2) * 1.4, 0.8, 0));
+      this.after(i * 0.08, () => this.throwTalisman(def, p, this.hero.getHandPos(new THREE.Vector3()), to, m, p.chain || 0));
+    }
+  }
+
+  throwTalisman(def, p, from, to, target, chain) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: talismanTexture(), transparent: true }));
+    sp.userData.dm = true;
+    sp.scale.set(0.45, 0.9, 1);
+    sp.position.copy(from);
+    this.scene.add(sp);
+    let stuck = false, t0 = 0;
+    const dur = 0.22 + from.distanceTo(to) * 0.012;
+    const boom = (pos) => {
+      this.fx.flash(pos, 0xffd060, 120, 0.25);
+      this.fx.ring(pos.clone().setY(0), { color: 0xffd060, from: 0.4, to: p.r * 2.4, life: 0.4 });
+      this.fx.spark(pos, 30, { color: 0xffe080, speed: 7, size: 0.5, up: 2, gravity: 6 });
+      this.explosion(pos.clone().setY(0), p.r, p.dmg, def, { ...p, stun: 0.4 }, { color: 0xffd060, shake: 0.3 });
+      if (p.field) this.field(def, p, pos.clone().setY(0), p.field);
+      if (p.thunder5) {
+        for (let k = 0; k < 5; k++) {
+          const q = pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 5, 0, (Math.random() - 0.5) * 4)).setY(0.3);
+          this.after(k * 0.08, () => {
+            this.bolt(new THREE.Vector3(q.x, 14, q.z - 4), q, 0.1, 1);
+            for (const m of this.monsters.inRadius(q, 1.2)) this.hit(m, p.dmg * 0.4, { ...def, elem: 'wood' }, p);
+          });
+        }
+      }
+      if (chain > 0) {
+        const nx = this.monsters.nearest(pos, 5, new Set(target ? [target] : []));
+        if (nx) this.throwTalisman(def, p, pos.clone().setY(1.5), nx.center(new THREE.Vector3()), nx, chain - 1);
+      }
+    };
+    this.task({
+      update: (dt, t) => {
+        if (!stuck) {
+          const k = Math.min(1, t / dur);
+          sp.position.lerpVectors(from, target && !target.dead ? target.center(_v) : to, k);
+          sp.position.y += Math.sin(Math.PI * k) * 1.2;
+          sp.material.rotation += dt * 12;
+          if (Math.random() < 0.6) this.fx.trail(sp.position, { color: 0xffd060, life: 0.25, size: 0.4 });
+          if (k >= 1) {
+            stuck = true;
+            t0 = t;
+            sp.material.rotation = 0;
+            if (target && !target.dead) {
+              this.hit(target, p.dmg * 0.25, def, { ...p, stun: p.stun });
+              this.fx.number(target.center(_v).setY(target.height + 0.4), '镇', 'warn');
+            }
+          }
+          return false;
+        }
+        // 贴在魔怪身上，闪烁倒计时
+        if (target && !target.dead) sp.position.copy(target.center(_v)).add(_v2.set(0, 0.2, 0.6));
+        const left = p.delay - (t - t0);
+        sp.material.color.setScalar(left < 0.4 && Math.sin(t * 40) > 0 ? 2 : 1);
+        if (left <= 0 || (target && target.dead)) { boom(sp.position.clone()); return true; }
+        return false;
+      },
+      end: () => { this.scene.remove(sp); sp.material.dispose(); },
+    });
   }
 
   // ================= 火 =================

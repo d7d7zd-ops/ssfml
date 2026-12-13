@@ -176,13 +176,13 @@ export class HUD {
     this.flashEl = $('flash');
   }
 
-  setHP(hp, max) {
+  setHP(hp, max, shield = 0) {
     const k = Math.max(0, hp / max);
     this.hpFill.style.width = k * 100 + '%';
     this.hpGhost.style.width = k * 100 + '%'; // 残影条延迟跟随，显示刚掉的那一截
     this.hpFill.classList.toggle('low', k < 0.3);
     this.lowEl.classList.toggle('on', k < 0.35 && hp > 0);
-    this.hpText.textContent = `${Math.max(0, Math.ceil(hp))}/${max}`;
+    this.hpText.textContent = `${Math.max(0, Math.ceil(hp))}/${max}${shield > 0 ? ' 盾' + Math.ceil(shield) : ''}`;
   }
 
   /** 顶部：章节 + 小节 */

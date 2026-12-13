@@ -533,3 +533,56 @@ html, body {
 .wm-card .btn-main { align-self: center; margin-top: 8px; }
 .wm-card .btn-main:disabled { filter: grayscale(1); opacity: 0.6; }
 .wm-scenes { flex-wrap: wrap; }
+
+/* ---------- 三位角色 ---------- */
+#hero-select { gap: 6px; }
+.hero-card { width: 114px; padding: 6px 4px; position: relative; }
+.hero-card b { font-size: 13px; }
+.hero-card small { font-size: 10px; line-height: 1.3; text-align: center; }
+.hc-lv { position: absolute; top: 4px; right: 4px; font-style: normal; font-size: 10px; font-weight: 900; padding: 0 5px; border-radius: 6px; background: #f2c14e; color: #3a1a0a; }
+
+/* ---------- 天赋盘 ---------- */
+#talentpage { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; background: #140c22; }
+.tp-head { flex: none; display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 10px 8px; background: linear-gradient(#3a2458, #26163a); color: #fff3c0; }
+.tp-head > div:first-child { flex: 1; min-width: 0; }
+.tp-head b { font-family: var(--kai); font-size: 18px; }
+.tp-lv { margin-left: 6px; font-weight: 900; color: #f2c14e; }
+.tp-xp { position: relative; height: 12px; margin-top: 4px; border-radius: 7px; background: #120a1c; overflow: hidden; border: 1px solid #6a4a8a; }
+.tp-xp i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #a070ff, #f2c14e); }
+.tp-xp em { position: absolute; inset: 0; text-align: center; font-style: normal; font-size: 9px; line-height: 11px; font-weight: 800; color: #fff; }
+.tp-pts { text-align: center; line-height: 1; }
+.tp-pts b { display: block; font-family: sans-serif; font-size: 26px; color: #ffe27a; }
+.tp-pts small { font-size: 9px; color: #d8c8ff; }
+.tp-svg { flex: 1; width: 100%; min-height: 0; touch-action: none; display: block; }
+.tp-ring { fill: none; stroke: rgba(200, 170, 255, 0.1); stroke-width: 2; }
+.tp-sec { font-family: "STKaiti", "KaiTi", "楷体", serif; font-size: 64px; font-weight: 900; text-anchor: middle; opacity: 0.35; }
+.tp-edge { stroke: rgba(160, 140, 200, 0.28); stroke-width: 3; }
+.tp-edge.half { stroke: rgba(255, 220, 120, 0.45); stroke-dasharray: 6 5; }
+.tp-edge.on { stroke: #ffd860; stroke-width: 5; }
+.tp-node { cursor: pointer; }
+.tp-shape { fill: #2a2238; stroke: var(--c); stroke-width: 3; opacity: 0.65; }
+.tp-node.can .tp-shape { opacity: 1; stroke-width: 4; filter: drop-shadow(0 0 5px var(--c)); }
+.tp-node.on .tp-shape { fill: var(--c); opacity: 1; stroke: #fff6c8; filter: drop-shadow(0 0 8px var(--c)); }
+.tp-node.sel .tp-shape { stroke: #ffffff; stroke-width: 6; }
+.tp-node.root .tp-shape { fill: #f2c14e; stroke: #fff6c8; opacity: 1; }
+.tp-root { font-family: "STKaiti", "KaiTi", serif; font-size: 22px; font-weight: 900; text-anchor: middle; fill: #3a1a0a; }
+.tp-name { font-size: 15px; font-weight: 800; text-anchor: middle; fill: #e8dcff; paint-order: stroke; stroke: #140c22; stroke-width: 4px; }
+.tp-node.on .tp-name { fill: #ffe9a0; }
+.tp-node.key .tp-name { font-size: 18px; fill: #ffd8f0; }
+.tp-zoom { position: absolute; right: 10px; top: calc(80px + env(safe-area-inset-top)); display: flex; flex-direction: column; gap: 6px; }
+.tp-zoom button { width: 40px; height: 40px; border-radius: 50%; border: 2px solid #c8a8ff; background: rgba(40, 24, 64, 0.85); color: #fff3c0; font-size: 18px; font-weight: 900; }
+.tp-zoom button:last-child { font-size: 12px; }
+.tp-sum { position: absolute; left: 10px; right: 60px; top: calc(80px + env(safe-area-inset-top)); padding: 10px; font-size: 12px; max-height: 40%; overflow-y: auto; }
+.tp-sum > div { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; font-weight: 700; }
+.tp-keys span { padding: 1px 8px; border-radius: 8px; background: #3a2458; color: #ffe9a0; }
+.tp-info { --c: #888; flex: none; margin: 6px 8px; padding: 10px 12px; box-shadow: inset 5px 0 0 var(--c), 0 3px 0 #5a3418; }
+.tp-ititle { display: flex; align-items: baseline; gap: 8px; }
+.tp-ititle i { font-style: normal; font-size: 11px; font-weight: 900; padding: 1px 6px; border-radius: 6px; background: var(--c); color: #fff; }
+.tp-ititle b { font-family: var(--kai); font-size: 20px; }
+.tp-ititle span { margin-left: auto; font-size: 12px; font-weight: 800; color: #8a5a34; }
+.tp-idesc { font-size: 14px; line-height: 1.5; margin: 4px 0; }
+.tp-btns { display: flex; gap: 8px; justify-content: flex-end; }
+.tp-foot { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px calc(8px + env(safe-area-inset-bottom)); background: #26163a; }
+.tp-test { margin-left: auto; font-size: 11px; font-weight: 800; color: #d8c8ff; }
+.wm-tb.on { background: #8a5428; color: #fff3d6; }
+.start-btns .btn-sub { padding: 8px 18px; }
