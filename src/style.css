@@ -490,3 +490,46 @@ html, body {
 #wave-panel .wave-title { font-size: 16px; overflow: hidden; text-overflow: ellipsis; }
 #wave-panel .wave-title b { font-size: 17px; }
 .dlg-skip { top: auto; bottom: calc(150px + env(safe-area-inset-bottom)); right: 12px; }
+
+/* ---------- 剧情地图 ---------- */
+#worldmap { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: #f3e4c4; }
+.wm-head { flex: none; display: flex; justify-content: space-between; align-items: center; padding: calc(8px + env(safe-area-inset-top)) 10px 8px;
+  background: linear-gradient(#6a3a18, #8a5428); color: #fff3c0; box-shadow: 0 3px 8px rgba(0,0,0,.3); z-index: 1; }
+.wm-head b { font-family: var(--kai); font-size: 22px; letter-spacing: 3px; margin-right: 8px; -webkit-text-stroke: 1px #3a1a0a; }
+.wm-bonus { font-size: 11px; font-weight: 700; color: #ffe9a8; }
+.wm-scroll { flex: 1; overflow-y: auto; overflow-x: hidden; touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.wm-svg { display: block; width: 100%; height: auto; }
+.wm-foot { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: linear-gradient(#8a5428, #6a3a18); }
+.wm-test { margin-left: auto; font-size: 11px; font-weight: 800; color: #ffe9a8; }
+.wm-tb { padding: 5px 8px; border-radius: 8px; border: 2px solid #f2d070; background: #fff3d6; font-size: 11px; font-weight: 800; color: #6a3a18; }
+.wm-place { font-family: "STKaiti", "KaiTi", "楷体", serif; font-size: 16px; font-weight: 900; fill: #5a3418; paint-order: stroke; stroke: #f8efd8; stroke-width: 4px; }
+.wm-banner text { font-family: "STKaiti", "KaiTi", "楷体", serif; font-size: 17px; font-weight: 900; fill: #fff; paint-order: stroke; stroke: #3a1a0a; stroke-width: 3.5px; }
+.wm-banner.dim { opacity: 0.55; }
+.wm-node { cursor: pointer; }
+.wm-node .wm-num { font-size: 13px; font-weight: 900; fill: #5a3418; font-family: sans-serif; }
+.wm-node.done .wm-num { font-size: 20px; fill: #6a3a00; }
+.wm-node .wm-label { font-family: "STKaiti", "KaiTi", "楷体", serif; font-size: 15px; font-weight: 900; fill: #4a2a14; paint-order: stroke; stroke: #f8efd8; stroke-width: 4px; }
+.wm-node.lock { filter: grayscale(0.8); }
+.wm-node.lock .wm-label { opacity: 0.6; }
+.wm-node.lock .wm-num { fill: #6a6050; }
+.wm-pulse { animation: wmpulse 1.2s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
+@keyframes wmpulse { 0%, 100% { opacity: 0.3; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.1); } }
+.wm-hero { animation: wmhero 1s ease-in-out infinite alternate; }
+.wm-hero text { font-family: "STKaiti", "KaiTi", "楷体", serif; font-size: 16px; font-weight: 900; fill: #fff; }
+@keyframes wmhero { to { transform: translateY(-5px); } }
+.wm-node.unlocking .wm-dot { animation: wmunlock 1.4s ease-out 2; transform-box: fill-box; transform-origin: center; }
+@keyframes wmunlock { 0% { transform: scale(1); fill: #fff3a0; } 40% { transform: scale(1.5); fill: #ffe060; } 100% { transform: scale(1); } }
+.wm-sheet { position: absolute; inset: 0; z-index: 2; display: flex; align-items: flex-end; padding: 10px 10px calc(70px + env(safe-area-inset-bottom)); background: rgba(30, 15, 40, 0.35); }
+.wm-card { --cc: #888; position: relative; width: 100%; padding: 14px 14px 14px; box-shadow: inset 0 6px 0 var(--cc), 0 3px 0 #5a3418, 0 8px 20px rgba(0,0,0,.35); display: flex; flex-direction: column; gap: 4px; }
+.wm-card .sp-x { position: absolute; right: 8px; top: 10px; }
+.wm-ch { font-size: 12px; font-weight: 800; color: #8a5a34; padding-right: 40px; }
+.wm-sec { font-family: var(--kai); font-size: 26px; font-weight: 900; color: #3a2414; }
+.wm-scene { font-size: 12px; font-weight: 800; color: var(--cc); filter: brightness(0.7); }
+.wm-teaser { font-size: 14px; line-height: 1.6; color: #4a3020; margin: 4px 0; }
+.wm-boss { display: flex; flex-wrap: wrap; gap: 6px; }
+.wm-boss span { font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 8px; background: #f6e2b8; color: #8a3a1a; }
+.wm-boss span.big { background: #c0392b; color: #fff; }
+.wm-reward { font-size: 12px; font-weight: 800; color: #b06a10; }
+.wm-card .btn-main { align-self: center; margin-top: 8px; }
+.wm-card .btn-main:disabled { filter: grayscale(1); opacity: 0.6; }
+.wm-scenes { flex-wrap: wrap; }

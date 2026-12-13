@@ -500,3 +500,42 @@ export const TRIAL = {
     { t: 'boss', id: 'zhenshan' },
   ],
 };
+
+/**
+ * 把一章拆成若干小节（以 title 为界），供地图模式逐节游玩。
+ * 每节开头补上“前情”：当时所在场景、已在队的协同 NPC。
+ */
+export function sectionsOf(ch) {
+  const secs = [];
+  let cur = null;
+  let pending = [];
+  for (const s of ch.steps) {
+    if (s.t === 'title') {
+      cur = { title: s.text, sub: s.sub || '', steps: [...pending, s] };
+      pending = [];
+      secs.push(cur);
+    } else if (!cur || s.t === 'scene') pending.push(s); // 换场景归到下一节
+    else cur.steps.push(s);
+  }
+  if (cur && pending.length) cur.steps.push(...pending);
+  // 前情：场景与协同状态
+  let scene = ch.scene;
+  let ally = null;
+  secs.forEach((sec, k) => {
+    const prelude = [];
+    if (!sec.steps.some((s) => s.t === 'scene')) prelude.push({ t: 'scene', id: scene });
+    if (ally) prelude.push({ t: 'ally', id: ally });
+    sec.steps = [...prelude, ...sec.steps];
+    sec.index = k;
+    sec.bosses = sec.steps.filter((s) => s.t === 'boss').map((s) => s.id);
+    const line = sec.steps.find((s) => s.t === 'say')?.lines?.[0];
+    sec.teaser = line ? line[1] : '';
+    for (const s of sec.steps) {
+      if (s.t === 'scene') scene = s.id;
+      if (s.t === 'ally') ally = s.id;
+      if (s.t === 'allyLeave') ally = null;
+    }
+    sec.scene = scene;
+  });
+  return secs;
+}

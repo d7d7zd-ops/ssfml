@@ -12,7 +12,8 @@ import { skillIcon } from './icons.js';
 import { LEVEL_NAMES, ELEMENTS } from './skilldefs.js';
 import { SkillWheel, HUD } from './ui.js';
 import { initAudio, play as sfx, setSound } from './sfx.js';
-import { CHAPTERS, TRIAL, SPEAKERS } from './story.js';
+import { CHAPTERS, TRIAL, SPEAKERS, sectionsOf } from './story.js';
+import { WorldMap } from './mapview.js';
 import { Campaign } from './campaign.js';
 import { Dialog } from './dialog.js';
 import { AllyManager } from './ally.js';
@@ -21,8 +22,17 @@ const CN_NUM = '〇一二三四五六七八九十';
 
 // ---------------- 存档：主线进度 ----------------
 const PROGRESS_KEY = 'ssfml.campaign.v1';
-const progress = { cleared: [], unlockAll: false };
+const progress = { cleared: [], nodes: [], unlockAll: false };
 try { Object.assign(progress, JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}')); } catch { /* 忽略 */ }
+// 旧存档：已通关的章节视为全部小节通关
+for (const no of progress.cleared) for (let k = 0; k < 3; k++) if (!progress.nodes.includes(`${no}-${k}`)) progress.nodes.push(`${no}-${k}`);
+const SECTIONS = CHAPTERS.map((ch) => sectionsOf(ch));
+const nodeCleared = (no, k) => progress.nodes.includes(`${no}-${k}`);
+const nodeUnlocked = (no, k) => {
+  if (progress.unlockAll || (no === 1 && k === 0)) return true;
+  if (k > 0) return nodeCleared(no, k - 1);
+  return nodeCleared(no - 1, SECTIONS[no - 2].length - 1);
+};
 const saveProgress = () => { try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)); } catch { /* 忽略 */ } };
 const clearedCount = () => progress.cleared.length;
 const maxHp = () => 120 + 10 * clearedCount();
@@ -445,12 +455,26 @@ const campaign = new Campaign({
     G.state = 'over';
     world.setPace(0.3);
     allies.clear();
-    if (ch.trial) showResult(true);
-    else openChapters(ch.no < 9 ? ch.no + 1 : ch.no);
+    if (ch.trial) { showResult(true); return; }
+    const key = `${ch.no}-${ch.sectionIndex}`;
+    const fresh = !progress.nodes.includes(key);
+    if (fresh) progress.nodes.push(key);
+    saveProgress();
+    // 回到地图，滚到下一个节点
+    let nno = ch.no, nk = ch.sectionIndex + 1;
+    if (nk >= ch.sectionCount) { nno = Math.min(9, ch.no + 1); nk = nno === ch.no ? ch.sectionIndex : 0; }
+    openChapters(nno, nk);
+    if (fresh) setTimeout(() => worldMap.unlockFx(nno, nk), 400);
   },
 });
 
 // ---------------- 流程 ----------------
+/** 地图节点开局：只玩该章的第 k 小节 */
+function startSection(ch, k) {
+  const secs = SECTIONS[ch.no - 1];
+  startGame({ ...ch, steps: secs[k].steps, sectionIndex: k, sectionCount: secs.length, sectionTitle: secs[k].title });
+}
+
 function startGame(ch) {
   initAudio();
   hold.id = null;
@@ -472,8 +496,8 @@ function startGame(ch) {
   hud.showBoss(false);
   hud.showCharge(false);
   hud.setBoss(1, 1);
-  hud.setWave(ch.trial ? '自由试炼' : `第${CN_NUM[ch.no]}章`, ch.name, '');
-  for (const id of ['screen-start', 'screen-result', 'chapters', 'reward']) document.getElementById(id).classList.add('hidden');
+  hud.setWave(ch.trial ? '自由试炼' : `第${CN_NUM[ch.no]}章`, ch.sectionTitle || ch.name, '');
+  for (const id of ['screen-start', 'screen-result', 'worldmap', 'reward']) document.getElementById(id).classList.add('hidden');
   campaign.start(ch);
 }
 
@@ -498,36 +522,36 @@ function showResult(win) {
   document.getElementById('btn-retry').onclick = () => startGame(ch);
 }
 
-// ---------------- 章节选择 ----------------
-const chaptersEl = document.getElementById('chapters');
-function openChapters(focus) {
+// ---------------- 剧情地图 ----------------
+const mapEl = document.getElementById('worldmap');
+const worldMap = new WorldMap(mapEl, {
+  isCleared: nodeCleared,
+  isUnlocked: nodeUnlocked,
+  onStart: (ch, k) => startSection(ch, k),
+  heroChar: () => HEROES[heroStyle].short,
+});
+function openChapters(no, k) {
   document.getElementById('screen-start').classList.add('hidden');
   document.getElementById('screen-result').classList.add('hidden');
-  const list = chaptersEl.querySelector('.ch-list');
-  list.innerHTML = CHAPTERS.map((c) => {
-    const ok = unlocked(c.no);
-    const done = progress.cleared.includes(c.no);
-    return `<button class="ch-card ${ok ? '' : 'locked'} ${focus === c.no ? 'focus' : ''}" data-no="${c.no}" style="--cc:${c.color}" ${ok ? '' : 'disabled'}>
-      <span class="ch-no">第${CN_NUM[c.no]}章</span>
-      <b>${c.name}</b>
-      <span class="ch-scene">${(c.scenes || [c.scene]).map((s) => THEMES[s].name).join(' → ')}</span>
-      <small>${ok ? c.summary : '通关上一章后解锁'}</small>
-      <i class="ch-state">${done ? '已通关 · ' + c.reward.title : ok ? '可挑战' : '未解锁'}</i>
-    </button>`;
-  }).join('');
-  list.querySelectorAll('.ch-card').forEach((b) => b.addEventListener('click', () => startGame(CHAPTERS[+b.dataset.no - 1])));
-  chaptersEl.querySelector('.ch-bonus').textContent = `已通关 ${clearedCount()} 章 · 全伤害 +${clearedCount() * 5}% · 气血上限 ${maxHp()}`;
-  chaptersEl.querySelector('[data-act=unlock]').textContent = progress.unlockAll ? '解锁全部：开' : '解锁全部：关';
-  chaptersEl.classList.remove('hidden');
-  const f = list.querySelector('.focus');
-  if (f) setTimeout(() => f.scrollIntoView({ block: 'center' }), 50);
+  mapEl.querySelector('.wm-bonus').textContent = `已通关 ${clearedCount()} 章 · 伤害 +${clearedCount() * 5}% · 气血 ${maxHp()}`;
+  mapEl.querySelector('[data-act=unlock]').textContent = progress.unlockAll ? '解锁全部：开' : '解锁全部：关';
+  worldMap.open(no, k);
 }
-chaptersEl.querySelector('[data-act=trial]').addEventListener('click', () => startGame(TRIAL));
-chaptersEl.querySelector('[data-act=back]').addEventListener('click', () => { chaptersEl.classList.add('hidden'); document.getElementById('screen-start').classList.remove('hidden'); G.state = 'title'; });
-chaptersEl.querySelector('[data-act=unlock]').addEventListener('click', () => { progress.unlockAll = !progress.unlockAll; saveProgress(); openChapters(); });
-chaptersEl.querySelector('[data-act=reset]').addEventListener('click', () => { progress.cleared = []; saveProgress(); openChapters(); });
+mapEl.querySelector('[data-act=back]').addEventListener('click', () => { worldMap.close(); document.getElementById('screen-start').classList.remove('hidden'); G.state = 'title'; });
+mapEl.querySelector('[data-act=unlock]').addEventListener('click', () => { progress.unlockAll = !progress.unlockAll; saveProgress(); openChapters(); });
+mapEl.querySelector('[data-act=reset]').addEventListener('click', () => { progress.cleared = []; progress.nodes = []; saveProgress(); openChapters(); });
+mapEl.querySelector('[data-act=trial]').addEventListener('click', () => {
+  const sheet = mapEl.querySelector('.wm-sheet');
+  sheet.innerHTML = `<div class="wm-card panel" style="--cc:#a070e0"><button class="sp-x" data-act="sheet-close">✕</button>
+    <div class="wm-sec">自由试炼</div><div class="wm-teaser">不涉剧情：五波魔怪 + 镇山魔君，可任选场景。</div>
+    <div class="seg scene-select wm-scenes">${Object.entries(THEMES).map(([k, t]) => `<button class="scene-btn ${k === trialTheme ? 'on' : ''}" data-s="${k}">${t.name}</button>`).join('')}</div>
+    <button class="btn-main" data-act="trial-go">开始试炼</button></div>`;
+  sheet.querySelectorAll('.scene-btn').forEach((b) => b.addEventListener('click', () => setTrialTheme(b.dataset.s)));
+  sheet.querySelector('[data-act=trial-go]').addEventListener('click', () => { worldMap.close(); startGame(TRIAL); });
+  sheet.classList.remove('hidden');
+});
 document.getElementById('btn-start').addEventListener('click', () => { initAudio(); openChapters(); });
-document.getElementById('btn-chapters').addEventListener('click', () => openChapters(G.chapter?.no));
+document.getElementById('btn-chapters').addEventListener('click', () => openChapters(G.chapter?.no, G.chapter?.sectionIndex));
 
 // ---------------- 设置 ----------------
 const settingsEl = document.getElementById('settings');
@@ -549,7 +573,7 @@ document.getElementById('btn-quit').addEventListener('click', () => {
   G.state = 'over';
   monsters.clear(); skills.clear(); dialog.clear(); allies.clear();
   hud.showBoss(false); hud.showCharge(false);
-  openChapters(G.chapter?.no);
+  openChapters(G.chapter?.no, G.chapter?.sectionIndex);
 });
 
 const skillPage = new SkillPage(document.getElementById('skillpage'), book);
@@ -648,6 +672,6 @@ frame();
 
 // 调试入口
 window.__game = {
-  renderer, book, skillPage, skillIcon, G, monsters, skills, campaign, dialog, allies, progress, CHAPTERS, TRIAL,
+  renderer, book, skillPage, skillIcon, G, monsters, skills, campaign, dialog, allies, progress, CHAPTERS, TRIAL, startSection, worldMap,
   get hero() { return hero; }, setHero, setTheme, get world() { return world; }, startGame, camera,
 };
