@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { toon, basic, part, bake, shadowBlob, radialTexture, ringTexture } from './toon.js';
 import { ELEMENTS, ELEM_ORDER, baseResist } from './skilldefs.js';
+import { makeCreature } from './creatures.js';
+import { SPECIES, BOSSES } from './bestiary.js';
 
 export const HERO_Z = 6.6;
 export const DEF_LINE = 5.0; // 防线：魔怪越过即对剑客造成伤害
@@ -254,15 +256,58 @@ function makeMount() {
   return mountProto.clone();
 }
 
+/** 根据图鉴合成魔怪定义（含烘焙后的造型缓存） */
+function resolveDef(type, mods) {
+  if (mods.boss) {
+    const b = BOSSES[mods.boss];
+    if (b.legacy) return { type: 'boss', d: { ...DEFS.boss, name: b.name, hp: b.hp }, key: 'boss', spec: b };
+    const key = 'B_' + mods.boss;
+    if (!modelCache[key]) {
+      const c = makeCreature(b.look);
+      modelCache[key] = { baked: bake(c.group), h: c.h, r: c.r, floats: c.floats };
+    }
+    const mc = modelCache[key];
+    return {
+      type: 'boss', key, spec: b,
+      d: { ...DEFS.boss, name: b.name, hp: b.hp * (b.mini ? 1.1 : 1.2), scale: b.scale, radius: mc.r, height: mc.h, floats: mc.floats, dmg: b.dmg ?? (b.mini ? 14 : 22) },
+    };
+  }
+  if (mods.species) {
+    const sp = SPECIES[mods.species];
+    const beh = sp.behavior === 'totem' ? 'brute' : sp.behavior;
+    const base = DEFS[beh];
+    const key = 'S_' + mods.species;
+    if (!modelCache[key]) {
+      const c = makeCreature(sp.look);
+      modelCache[key] = { baked: bake(c.group), h: c.h, r: c.r, floats: c.floats };
+    }
+    const mc = modelCache[key];
+    return {
+      type: sp.behavior, key, spec: sp,
+      d: {
+        ...base, name: sp.name, hp: base.hp * (sp.hpK || 1), speed: sp.behavior === 'totem' ? 0 : base.speed * (sp.spd || 1),
+        dmg: base.dmg * (sp.dmgK || 1), scale: sp.scale ?? 1.25, radius: mc.r, height: mc.h, floats: mc.floats,
+        ranged: sp.behavior === 'wisp',
+      },
+    };
+  }
+  return { type, d: DEFS[type], key: type };
+}
+
 export class Monster {
-  constructor(type, x, z, mods = {}) {
-    const d = DEFS[type];
+  constructor(type0, x, z, mods = {}) {
+    const R = resolveDef(type0, mods);
+    const d = R.d;
+    const type = R.type;
     this.type = type;
     this.def = d;
+    this.spec = R.spec || null;
+    this.species = mods.species || null;
+    this.bossId = mods.boss || null;
     this.maxHp = this.hp = Math.round(d.hp * (mods.hpMul || 1));
     this.speed = d.speed * rnd(0.9, 1.1);
     this.wn = d.wn;
-    this.dmg = d.dmg;
+    this.dmg = d.dmg * (mods.dmgMul || 1);
     this.radius = d.radius * d.scale;
     this.height = d.height * d.scale;
     this.dead = false;
@@ -274,7 +319,7 @@ export class Monster {
     this.drunkT = 0; // 醉酒：受到伤害提高
     this.drunkK = 0.3;
     // 五行与抗性（以数值存储，后续装备/词条可直接修改）
-    this.elem = mods.elem || defaultElem(type);
+    this.elem = mods.elem || this.spec?.elem || defaultElem(type);
     this.resist = baseResist(this.elem);
     // 状态：减速 / 眩晕 / 冰封 / 束缚 / 灼烧 / 易伤
     this.st = { slowK: 0, slowT: 0, stunT: 0, freezeT: 0, rootT: 0, burnDps: 0, burnT: 0, burnTick: 0, burnElem: 'fire', vulnK: 0, vulnT: 0 };
@@ -286,12 +331,15 @@ export class Monster {
     this.anim = new THREE.Group();
     this.root.add(this.anim);
     // 每类造型烘焙一次后共享几何体，各自克隆材质用于受击闪光
-    if (!modelCache[type] || type === 'imp') {
+    const key = R.key;
+    if (modelCache[key]?.baked) {
+      this.model = modelCache[key].baked.clone();
+    } else if (!modelCache[key] || key === 'imp') {
       const baked = bake(d.build());
-      if (type !== 'imp') modelCache[type] = baked;
+      if (key !== 'imp') modelCache[key] = baked;
       this.model = baked;
     } else {
-      this.model = modelCache[type].clone();
+      this.model = modelCache[key].clone();
     }
     const body = this.model.children[0];
     this.mat = body.material.clone();
@@ -363,7 +411,7 @@ export class Monster {
 }
 
 export class EnemyShot {
-  constructor(from, speed, dmg, big = false) {
+  constructor(from, speed, dmg, big = false, color = null) {
     this.pos = from.clone();
     this.speed = speed;
     this.dmg = dmg;
@@ -371,8 +419,9 @@ export class EnemyShot {
     this.dead = false;
     this.radius = big ? 1.2 : 0.55;
     this.mesh = new THREE.Group();
-    const core = new THREE.Mesh(new THREE.SphereGeometry(big ? 0.55 : 0.25, 12, 10), basic(big ? 0xffd0ff : 0xf3b8ff));
-    const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTexture(), color: big ? 0xb040ff : 0xc050ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.color = color ?? (big ? 0xb040ff : 0xc050ff);
+    const core = new THREE.Mesh(new THREE.SphereGeometry(big ? 0.55 : 0.25, 12, 10), basic(big ? 0xffe8ff : 0xfff0ff));
+    const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTexture(), color: this.color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     gl.scale.setScalar(big ? 3.2 : 1.4);
     this.mesh.add(core, gl);
     this.mesh.position.copy(this.pos);
@@ -419,17 +468,27 @@ export class MonsterManager {
   on(ev, fn) { this.listeners[ev] = fn; }
   emit(ev, ...a) { this.listeners[ev]?.(...a); }
 
-  spawn(type, x, z, mods) {
+  /** 生成图鉴中的小怪 */
+  spawnSpecies(id, x, z, mods = {}) { return this.spawn(null, x, z, { ...mods, species: id }); }
+
+  /** 生成首领 */
+  spawnBoss(id, mods = {}) { return this.spawn('boss', 0, -40, { ...mods, boss: id }); }
+
+  spawn(type, x, z, mods = {}) {
+    if (!type && !mods.species && !mods.boss) type = 'imp';
     const m = new Monster(type, x, z, mods);
     this.scene.add(m.root);
     this.applyMount(m);
     this.list.push(m);
-    if (type === 'boss') {
+    if (m.type === 'boss') {
       this.boss = m;
       m.state = 'enter';
       m.stateT = 0;
       m.cycle = 0;
       m.chargeDmg = 0;
+      m.phase = -1;
+      m.power = mods.dmgMul || 1;
+      m.standZ = m.spec?.z ?? -10;
       m.root.position.set(0, 0, -40);
     } else {
       m.anim.scale.setScalar(0.01);
@@ -488,6 +547,10 @@ export class MonsterManager {
    */
   damage(m, amount, o = {}) {
     if (m.dead) return 0;
+    if (m.shielded) {
+      if (!o.quiet && Math.random() < 0.3) this.fx.number(_v.copy(m.root.position).setY(m.height * 0.8), '护体', 'weak');
+      return 0;
+    }
     const crit = Math.random() < (o.critRate ?? 0.15);
     let mult = 1;
     let ke = false, weak = false;
@@ -633,8 +696,8 @@ export class MonsterManager {
     this.walls.length = 0;
   }
 
-  fireShot(from, target, speed, dmg, big) {
-    const s = new EnemyShot(from, speed, dmg, big);
+  fireShot(from, target, speed, dmg, big, color) {
+    const s = new EnemyShot(from, speed, dmg, big, color);
     s.target = target.clone();
     this.scene.add(s.mesh);
     this.shots.push(s);
@@ -802,7 +865,7 @@ export class MonsterManager {
         s.pos.addScaledVector(_v.normalize(), Math.min(d, s.speed * dt));
         s.mesh.position.copy(s.pos);
         s.mesh.children[1].material.rotation += dt * 4;
-        if (Math.random() < 0.6) this.fx.trail(s.pos, { color: s.big ? 0xa030ff : 0xd070ff, life: 0.35, size: s.big ? 1.2 : 0.5 });
+        if (Math.random() < 0.6) this.fx.trail(s.pos, { color: s.color, life: 0.35, size: s.big ? 1.2 : 0.5 });
         if (d < 0.6) {
           s.dead = true;
           this.emit('shotHit', s);
@@ -856,69 +919,147 @@ export class MonsterManager {
     if (m.alert) m.alert.visible = on;
   }
 
+  // ======================= 首领 AI =======================
+  // 状态：enter 入场 → idle 间歇 → 当前技能 → idle …；阶段按血量切换，可改五行与技能组
   updateBoss(m, dt, hero, heroChest) {
     const p = m.root.position;
+    const spec = m.spec;
     m.stateT += dt;
-    m.anim.position.y = Math.sin(m.t * 1.5) * 0.15;
-    const phase2 = m.hp < m.maxHp * 0.5;
-    if (phase2 && !m.enraged) {
-      m.enraged = true;
-      m.setElem('metal'); // 二阶段五行转为金，火可克之
-      this.emit('bossEnrage', m);
+    if (!m.def.floats) m.anim.position.y = Math.sin(m.t * 1.5) * 0.15;
+    else m.anim.position.y = 1 + Math.sin(m.t * 1.5) * 0.3;
+    const next = (s) => { m.state = s; m.stateT = 0; m.fired = 0; };
+    // 阶段切换
+    const phases = spec.phases;
+    let ph = 0;
+    for (let i = 0; i < phases.length; i++) if (m.hp <= m.maxHp * phases[i].at + 0.5) ph = i;
+    if (ph !== m.phase && m.state !== 'enter') {
+      const first = m.phase < 0;
+      m.phase = ph;
+      const P = phases[ph];
+      if (P.elem) m.setElem(P.elem);
+      if (!first) {
+        m.enraged = ph > 0;
+        this.emit('bossPhase', m, P, ph);
+        if (P.say) this.emit('bossSay', m, P.say);
+        this.fx.ring(_v.set(p.x, 0, p.z), { color: ELEMENTS[m.elem].hex, from: 2, to: 14, life: 0.7 });
+        this.fx.shake(0.6);
+        if (m.state !== 'shield' && m.state !== 'qteWait') next('idle');
+      }
     }
-    const next = (s) => { m.state = s; m.stateT = 0; };
+    const P = phases[Math.max(0, m.phase)];
+    const shotDmg = Math.round((spec.shotDmg ?? (spec.mini ? 5 : 7)) * m.power);
+    const color = spec.shot;
+    const mouth = () => _v.set(p.x, m.height * (spec.mini ? 0.6 : 0.55), p.z + 1.5);
     switch (m.state) {
       case 'enter':
-        p.z += 4 * dt;
+        p.z += 5 * dt;
         m.anim.rotation.z = Math.sin(m.t * 3) * 0.05;
         if (Math.random() < 0.3) this.fx.puff(_v.set(p.x + rnd(-2, 2), 0.2, p.z + 1), 1, { color: 0x8a6aa0, size: 2 });
-        if (p.z >= -10) { p.z = -10; next('idle'); this.emit('bossArrive', m); }
+        if (p.z >= m.standZ) {
+          p.z = m.standZ;
+          m.phase = 0;
+          if (phases[0].elem) m.setElem(phases[0].elem);
+          next('idle');
+          this.emit('bossArrive', m);
+          if (spec.say) this.emit('bossSay', m, spec.say);
+        }
         break;
       case 'idle':
         m.anim.rotation.z *= 0.9;
-        p.x = Math.sin(m.t * 0.5) * 2.2;
-        if (m.stateT > (phase2 ? 1.4 : 2.2)) {
-          const seq = phase2 ? ['volley', 'charge', 'summon', 'volley', 'charge'] : ['volley', 'summon', 'charge'];
-          next(seq[m.cycle++ % seq.length]);
-          m.fired = 0;
-          if (m.state === 'charge') { m.chargeDmg = 0; this.emit('chargeStart', m); }
-          if (m.state === 'volley') this.fx.number(_v.copy(p).setY(7), '妖弹', 'warn');
+        m.anim.rotation.x *= 0.9;
+        p.x = Math.sin(m.t * 0.5) * (spec.mini ? 2.6 : 2.2);
+        if (m.stateT > (P.idle ?? 2)) {
+          const act = P.acts[m.cycle++ % P.acts.length];
+          next(act);
+          this.bossStart(m, act, heroChest);
         }
         break;
       case 'volley': {
         m.anim.rotation.x = -0.15;
-        const n = phase2 ? 7 : 5;
-        if (m.stateT > 0.6 && m.fired < n && m.stateT > 0.6 + m.fired * 0.16) {
+        const n = (m.enraged ? 7 : 5);
+        if (m.stateT > 0.6 && m.fired < n && m.stateT > 0.6 + m.fired * 0.14) {
           const a = (m.fired / (n - 1) - 0.5) * 1.6;
-          const from = _v.set(p.x + Math.sin(a) * 2.5, 3.5, p.z + 2);
-          const s = this.fireShot(from, heroChest, 5.2, 7, false);
-          s.pos.x += Math.sin(a) * 1.5;
+          const from = mouth().clone();
+          from.x += Math.sin(a) * 2.5;
+          this.fireShot(from, heroChest, 5.2, shotDmg, false, color);
           m.fired++;
-          this.fx.spark(from, 10, { color: 0xd070ff, speed: 4, size: 0.4 });
+          this.fx.spark(from, 10, { color, speed: 4, size: 0.4 });
         }
-        if (m.stateT > 0.6 + n * 0.16 + 0.4) { m.anim.rotation.x = 0; next('idle'); }
+        if (m.stateT > 0.6 + n * 0.14 + 0.4) next('idle');
+        break;
+      }
+      case 'barrage': {
+        m.anim.rotation.x = -0.1;
+        const n = m.enraged ? 6 : 4;
+        if (m.stateT > 0.4 && m.fired < n && m.stateT > 0.4 + m.fired * 0.32) {
+          const from = mouth().clone();
+          from.x += rnd(-1.5, 1.5);
+          this.fireShot(from, heroChest, 7, Math.max(3, shotDmg - 2), false, color);
+          this.fx.spark(from, 8, { color, speed: 3, size: 0.35 });
+          m.fired++;
+        }
+        if (m.stateT > 0.4 + n * 0.32 + 0.3) next('idle');
         break;
       }
       case 'summon':
         m.anim.rotation.z = Math.sin(m.stateT * 20) * 0.05;
         if (m.stateT > 0.8 && !m.fired) {
           m.fired = 1;
-          const k = phase2 ? 4 : 3;
+          const list = spec.summon || ['mudimp'];
+          const k = list.length + (m.enraged ? 1 : 0);
           for (let i = 0; i < k; i++) {
-            const type = phase2 && i === 0 ? 'wisp' : 'imp';
-            this.spawn(type, p.x + (i - (k - 1) / 2) * 2.4, p.z + 3.5);
+            this.spawnSpecies(list[i % list.length], THREE.MathUtils.clamp(p.x + (i - (k - 1) / 2) * 2.4, -LANE, LANE), p.z + 3.5, { hpMul: m.minionHp || 1 });
           }
-          this.fx.ring(_v.set(p.x, 0, p.z + 2), { color: 0xa060ff, from: 1, to: 9, life: 0.6 });
-          this.fx.number(_v.copy(p).setY(7), '召唤', 'warn');
+          this.fx.ring(_v.set(p.x, 0, p.z + 2), { color, from: 1, to: 9, life: 0.6 });
         }
         if (m.stateT > 1.4) next('idle');
         break;
-      case 'charge': {
-        const dur = 3.6;
-        const need = m.chargeNeed = phase2 ? 520 : 420;
+      case 'clone':
+        if (m.stateT > 0.6 && !m.fired) {
+          m.fired = 1;
+          const id = spec.clone || (spec.summon || ['mudimp'])[0];
+          for (const sd of [-1, 1]) {
+            const c = this.spawnSpecies(id, THREE.MathUtils.clamp(p.x + sd * 3.2, -LANE, LANE), p.z + 1.5, { hpMul: 1.5 * (m.minionHp || 1), elem: m.elem });
+            c.isClone = true;
+            this.fx.puff(c.root.position, 8, { color: 0x6a4a8a, size: 1.6 });
+          }
+        }
+        if (m.stateT > 1.2) next('idle');
+        break;
+      case 'quake':
+        m.anim.position.y = Math.abs(Math.sin(m.stateT * 18)) * 0.4;
+        if (m.stateT > 0.5 && !m.fired) {
+          m.fired = 1;
+          this.fx.shake(0.8);
+          this.fx.ring(_v.set(p.x, 0, p.z), { color, from: 2, to: 22, life: 0.8 });
+          for (const o of this.list) if (!o.dead && o.type !== 'boss') { o.dashT = 0.9; o.dashed = true; }
+        }
+        if (m.stateT > 1.2) next('idle');
+        break;
+      case 'lock':
+        if (m.stateT > 0.6 && !m.fired) {
+          m.fired = 1;
+          this.emit('lockSkill', m, m.enraged ? 5 : 4);
+          this.fireShot(mouth().clone(), heroChest, 16, 0, false, color).noDmg = true;
+        }
+        if (m.stateT > 1.0) next('idle');
+        break;
+      case 'fog':
+        if (m.stateT > 0.5 && !m.fired) {
+          m.fired = 1;
+          this.emit('fog', m, 5.5);
+          this.fx.ring(_v.set(p.x, 0, p.z), { color, from: 1, to: 20, life: 1 });
+        }
+        if (m.stateT > 1.0) next('idle');
+        break;
+      case 'charge':
+      case 'heal': {
+        const heal = m.state === 'heal';
+        const dur = heal ? 3.2 : 3.4;
+        const need = m.chargeNeed;
         m.anim.rotation.x = -0.1 - Math.min(0.3, m.stateT * 0.1);
         m.anim.position.x = Math.sin(m.t * 40) * 0.05 * m.stateT;
-        if (Math.random() < 0.8) this.fx.spark(_v.set(p.x + rnd(-1.5, 1.5), rnd(2, 6), p.z + 1.5), 1, { color: 0xc050ff, speed: 1, up: -2, size: 0.6 });
+        if (Math.random() < 0.8) this.fx.spark(_v.set(p.x + rnd(-1.5, 1.5), rnd(2, 6), p.z + 1.5), 1, { color: heal ? 0x80ff90 : color, speed: 1, up: -2, size: 0.6 });
         this.emit('chargeTick', m, m.stateT / dur, m.chargeDmg / need);
         if (m.chargeDmg >= need) {
           m.anim.rotation.x = 0.3;
@@ -932,17 +1073,100 @@ export class MonsterManager {
           m.anim.rotation.x = 0.2;
           m.anim.position.x = 0;
           this.emit('chargeEnd', m, false);
-          this.fireShot(_v.set(p.x, 3.5, p.z + 2), heroChest, 22, m.dmg, true);
-          this.fx.shake(0.4);
+          if (heal) {
+            const h = Math.round(m.maxHp * 0.1);
+            m.hp = Math.min(m.maxHp, m.hp + h);
+            this.fx.number(_v.copy(p).setY(6), '+' + h, 'heal big');
+            this.fx.spark(_v.set(p.x, 3, p.z), 40, { color: 0x80ff90, speed: 6, size: 0.6 });
+            this.emit('damage', m, 0);
+          } else {
+            this.fireShot(mouth().clone(), heroChest, 22, Math.round(m.dmg * m.power), true, color);
+            this.fx.shake(0.4);
+          }
           next('idle');
         }
         break;
       }
+      case 'shield': {
+        // 护体：召出阵眼，阵眼全碎才破
+        m.totems = m.totems.filter((t) => !t.dead);
+        if (Math.random() < 0.3) this.fx.glow.emit(_v.set(p.x + rnd(-2, 2), rnd(0.5, m.height), p.z + rnd(-1, 1)), _v2.set(0, 1, 0), { color: 0xd090ff, life: 0.6, size: 0.7 });
+        if (!m.totems.length || m.stateT > 14) {
+          m.shielded = false;
+          this.setShieldFx(m, false);
+          this.emit('shield', m, false);
+          this.fx.number(_v.copy(p).setY(6), '护体破！', 'big break');
+          this.fx.shake(0.6);
+          next('stagger');
+        }
+        break;
+      }
+      case 'qte':
+        if (m.stateT > 0.8 && !m.fired) {
+          m.fired = 1;
+          m.state = 'qteWait';
+          this.emit('qte', m);
+        }
+        break;
+      case 'qteWait':
+        m.anim.rotation.z = Math.sin(m.t * 3) * 0.05;
+        if (Math.random() < 0.6) this.fx.spark(_v.set(p.x + rnd(-3, 3), rnd(2, 8), p.z), 1, { color, speed: 2, size: 0.8 });
+        break;
       case 'stagger':
         m.anim.rotation.x = 0.35 * Math.max(0, 1 - m.stateT / 1.8);
         m.anim.rotation.z = Math.sin(m.stateT * 12) * 0.06 * Math.max(0, 1 - m.stateT / 1.8);
         if (m.stateT > 2.0) { m.anim.rotation.x = 0; next('idle'); }
         break;
+      default:
+        next('idle');
+    }
+  }
+
+  /** 首领技能开场：提示、预警 */
+  bossStart(m, act, heroChest) {
+    const p = m.root.position;
+    const tip = { volley: '妖弹', barrage: '连发', summon: '召唤', clone: '分身', quake: '震地', lock: '封法', fog: '幻雾', charge: '蓄力', heal: '回元', shield: '护体', qte: '' }[act];
+    if (tip) this.fx.number(_v.copy(p).setY(m.height + 1.5), tip, 'warn');
+    if (act === 'charge' || act === 'heal') {
+      m.chargeDmg = 0;
+      m.chargeNeed = Math.round(m.maxHp * (m.spec.mini ? 0.12 : 0.08));
+      this.emit('chargeStart', m, act === 'heal');
+    }
+    if (act === 'shield') {
+      m.shielded = true;
+      m.totems = [];
+      this.setShieldFx(m, true);
+      const k = m.enraged ? 3 : 2;
+      for (let i = 0; i < k; i++) {
+        const x = (i - (k - 1) / 2) * 4.2;
+        const t = this.spawnSpecies('totem', THREE.MathUtils.clamp(x, -LANE, LANE), p.z + 4 + (i % 2) * 2, { hpMul: m.maxHp / 4000 * 1.2, elem: ELEM_ORDER[(ELEM_ORDER.indexOf(m.elem) + 1 + i) % 5] });
+        m.totems.push(t);
+      }
+      this.emit('shield', m, true);
+    }
+    void heroChest;
+  }
+
+  setShieldFx(m, on) {
+    if (on && !m.shieldMesh) {
+      m.shieldMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: 0xc080ff, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }));
+      m.shieldMesh.scale.set(m.def.radius * 1.6, m.def.height * 0.75, m.def.radius * 1.6);
+      m.shieldMesh.position.y = m.def.height * 0.45;
+      m.root.add(m.shieldMesh);
+    }
+    if (m.shieldMesh) m.shieldMesh.visible = on;
+  }
+
+  /** 终章封魔大阵结果 */
+  qteResult(m, ok, heroChest) {
+    if (!m || m.dead) return;
+    m.state = 'stagger';
+    m.stateT = 0;
+    if (ok) {
+      this.fx.shake(1.2);
+      this.damage(m, m.maxHp * 0.22, { critRate: 0 });
+    } else {
+      this.fireShot(_v.set(m.root.position.x, 4, m.root.position.z + 2), heroChest, 22, Math.round(m.dmg * m.power * 1.4), true, m.spec.shot);
     }
   }
 }

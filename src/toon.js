@@ -180,6 +180,11 @@ export function bake(root, o = {}) {
   });
   const out = new THREE.Group();
   const bodyMat = o.material || toon(0xffffff, { vertexColors: true });
+  if (!bodies.length) { // 空组（随机生成时一件装饰都没有）
+    const out = new THREE.Group();
+    out.add(new THREE.Mesh(new THREE.BufferGeometry(), bodyMat));
+    return out;
+  }
   const merged = mergeGeometries(bodies);
   if (o.flat) merged.computeVertexNormals(); // 非索引几何体 → 面法线，低多边形效果
   const body = new THREE.Mesh(merged, bodyMat);

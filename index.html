@@ -34,7 +34,7 @@
 
     <div id="hud">
       <div id="wave-panel" class="panel">
-        <div class="wave-title">第 <b id="wave-no">1</b> / <span id="wave-total">5</span> 波</div>
+        <div class="wave-title">蜀山封魔录</div>
         <div class="wave-sub">⚠ <span id="wave-sub">首领：镇山魔君</span></div>
       </div>
       <button id="btn-settings" aria-label="设置">⚙</button>
@@ -64,7 +64,19 @@
       <div id="lvtoast"></div>
       <div id="banner"><div class="ribbon"><span id="banner-text"></span></div><div id="banner-sub"></div></div>
       <div id="wheel"></div>
+      <div id="hint"></div>
     </div>
+    <div id="fogfx"></div>
+    <div id="barks"></div>
+    <div id="dialog" class="hidden">
+      <div class="dlg-box">
+        <div class="dlg-portrait"><span></span></div>
+        <div class="dlg-body"><div class="dlg-name"></div><div class="dlg-text"></div></div>
+        <div class="dlg-next">▼</div>
+      </div>
+      <button class="dlg-skip">跳过 ▶▶</button>
+    </div>
+    <div id="qte" class="hidden"></div>
 
     <div id="screen-start" class="screen">
       <div class="title-wrap">
@@ -73,17 +85,11 @@
       </div>
       <div class="howto panel">
         <div><b>左手</b> 拨动左下角法轮，切换法术</div>
-        <div><b>右手</b> 点击屏幕，对该处施法</div>
-        <div class="skills-intro">
-          <span style="color:#3a8ad6">⚡闪电术</span> 连锁弹射
-          <span style="color:#e0651e">🔥火球术</span> 范围爆炸
-          <span style="color:#1f9a8a">🗡飞剑术</span> 贯穿一线
-        </div>
+        <div><b>右手</b> 点击或按住屏幕，对该处施法</div>
         <div class="tip">魔怪与法术皆有<b>五行</b>：金克木、木克土、土克水、水克火、火克金。克制伤害 ×1.5，被克 ×0.5。</div>
         <div class="tip">魔怪贴身后会连续攻击剑客，头顶出现<b>红色叹号</b>即将出手；<b>威能</b>越高伤害越大，优先斩之！</div>
       </div>
       <div id="hero-select"></div>
-      <div class="scene-row"><span>场景</span><div class="seg scene-select"></div></div>
       <div class="start-btns"><button id="btn-skills" class="btn-sub">技能配置</button><button id="btn-start" class="btn-main">御剑出发</button></div>
     </div>
 
@@ -93,6 +99,32 @@
         <div class="result-sub" id="result-sub"></div>
         <div class="result-stats" id="result-stats"></div>
         <button id="btn-retry" class="btn-main">再战一次</button>
+        <button id="btn-chapters" class="btn-sub">返回章节</button>
+      </div>
+    </div>
+
+    <div id="chapters" class="screen hidden">
+      <div class="ch-panel panel">
+        <div class="ch-head"><b>九章 · 封魔之路</b><button class="sp-x" data-act="back">✕</button></div>
+        <div class="ch-bonus"></div>
+        <div class="ch-list"></div>
+        <div class="ch-trial">
+          <div><b>自由试炼</b><small>五波 + 镇山魔君，可选场景</small></div>
+          <div class="seg scene-select"></div>
+          <button class="btn-sub" data-act="trial">开始试炼</button>
+        </div>
+        <div class="sp-test"><span>测试</span><button data-act="unlock">解锁全部</button><button data-act="reset">重置进度</button></div>
+      </div>
+    </div>
+
+    <div id="reward" class="screen hidden">
+      <div class="rw panel">
+        <div class="rw-chapter"></div>
+        <div class="rw-name"></div>
+        <div class="rw-get">成长</div>
+        <div class="rw-title"></div>
+        <div class="rw-text"></div>
+        <button class="btn-main">继续</button>
       </div>
     </div>
 
@@ -102,7 +134,7 @@
         <div class="row"><span>法轮位置</span>
           <div class="seg" id="seg-hand"><button data-v="left">左手</button><button data-v="right">右手</button></div>
         </div>
-        <div class="row col"><span>场景</span><div class="seg scene-select"></div></div>
+        <div class="row col"><span>场景（自由试炼）</span><div class="seg scene-select"></div></div>
         <div class="row"><span>音效</span>
           <div class="seg" id="seg-sound"><button data-v="on">开</button><button data-v="off">关</button></div>
         </div>
@@ -110,6 +142,7 @@
           <div class="seg" id="seg-mode"><button data-v="manual" class="on">手动</button><button data-v="auto" disabled>自动<small>后续开放</small></button></div>
         </div>
         <button id="btn-skills-game" class="btn-sub">技能配置</button>
+        <button id="btn-quit" class="btn-sub">退出本章</button>
         <button id="btn-close-settings" class="btn-main small">继续</button>
       </div>
     </div>

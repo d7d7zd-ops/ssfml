@@ -1,10 +1,10 @@
-// 蜀山封魔录 · demo 主循环
+// 蜀山封魔录 · 主循环：九章主线 + 自由试炼
 import * as THREE from 'three';
 import { World, THEMES } from './world.js';
 import { Hero, HEROES } from './hero.js';
 import { FX } from './fx.js';
 import { ringTexture } from './toon.js';
-import { MonsterManager, HERO_Z, DEF_LINE, SPAWN_Z, LANE } from './monsters.js';
+import { MonsterManager, HERO_Z, DEF_LINE } from './monsters.js';
 import { SkillSystem } from './skills.js';
 import { SkillBook } from './skillbook.js';
 import { SkillPage } from './skillpage.js';
@@ -12,15 +12,21 @@ import { skillIcon } from './icons.js';
 import { LEVEL_NAMES, ELEMENTS } from './skilldefs.js';
 import { SkillWheel, HUD } from './ui.js';
 import { initAudio, play as sfx, setSound } from './sfx.js';
+import { CHAPTERS, TRIAL, SPEAKERS } from './story.js';
+import { Campaign } from './campaign.js';
+import { Dialog } from './dialog.js';
+import { AllyManager } from './ally.js';
 
-const WAVES = [
-  { name: '山门妖踪', sub: '小妖近身会连续抓挠，见红色叹号速斩', dur: 18, rate: 0.82, pack: 0.15, mix: { imp: 1 } },
-  { name: '幽魂夜行', sub: '幽魂会远程放妖弹，点击可击碎', dur: 22, rate: 0.74, pack: 0.2, mix: { imp: 0.65, wisp: 0.35 } },
-  { name: '山魈拦路', sub: '山魈威能高、出手重，优先斩杀', dur: 24, rate: 0.9, pack: 0.2, mix: { imp: 0.58, wisp: 0.22, brute: 0.2 } },
-  { name: '群魔乱舞', sub: '妖气冲天，稳住心神', dur: 24, rate: 0.82, pack: 0.22, mix: { imp: 0.55, wisp: 0.25, brute: 0.2 } },
-  { name: '镇山魔君', sub: '魔君蓄力时集火打断！', boss: true },
-];
-const HERO_MAX_HP = 120;
+const CN_NUM = '〇一二三四五六七八九十';
+
+// ---------------- 存档：主线进度 ----------------
+const PROGRESS_KEY = 'ssfml.campaign.v1';
+const progress = { cleared: [], unlockAll: false };
+try { Object.assign(progress, JSON.parse(localStorage.getItem(PROGRESS_KEY) || '{}')); } catch { /* 忽略 */ }
+const saveProgress = () => { try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)); } catch { /* 忽略 */ } };
+const clearedCount = () => progress.cleared.length;
+const maxHp = () => 120 + 10 * clearedCount();
+const unlocked = (no) => progress.unlockAll || no === 1 || progress.cleared.includes(no - 1);
 
 const app = document.getElementById('app');
 const canvas = document.getElementById('game');
@@ -34,13 +40,13 @@ const CAM_LOOK = new THREE.Vector3(0, 0, -5);
 camera.position.copy(CAM_POS);
 camera.lookAt(CAM_LOOK);
 
-const params0 = new URLSearchParams(location.search);
-let theme = 'clouds';
-try { theme = localStorage.getItem('ssfml.scene') || 'clouds'; } catch { /* 忽略 */ }
-if (params0.get('scene')) theme = params0.get('scene');
-if (!THEMES[theme]) theme = 'clouds';
-let world = new World(scene, theme);
 const params = new URLSearchParams(location.search);
+let trialTheme = 'clouds';
+try { trialTheme = localStorage.getItem('ssfml.scene') || 'clouds'; } catch { /* 忽略 */ }
+if (params.get('scene')) trialTheme = params.get('scene');
+if (!THEMES[trialTheme]) trialTheme = 'clouds';
+let theme = trialTheme;
+let world = new World(scene, theme);
 let heroStyle = 'female';
 try { heroStyle = localStorage.getItem('ssfml.hero') || 'female'; } catch { /* 忽略 */ }
 if (params.get('hero')) heroStyle = params.get('hero');
@@ -50,13 +56,36 @@ const fx = new FX(scene, camera, document.getElementById('dmg-layer'));
 const monsters = new MonsterManager(scene, fx, camera);
 const book = new SkillBook();
 const skills = new SkillSystem(scene, fx, monsters, null, book);
-// 回春、汲取等回复气血
-skills.onHeal = (n) => {
-  if (G.state !== 'play' || n <= 0 || G.hp >= HERO_MAX_HP) return;
-  G.hp = Math.min(HERO_MAX_HP, G.hp + n);
-  hud.setHP(G.hp, HERO_MAX_HP);
-  fx.number(hero.getChestPos(new THREE.Vector3()).setY(3).add(new THREE.Vector3((Math.random() - 0.5) * 1.5, 0, 0)), '+' + n, 'heal');
+const hud = new HUD();
+const dialog = new Dialog(camera);
+const allies = new AllyManager(scene, fx, monsters, skills, dialog);
+
+// ---------------- 状态 ----------------
+const G = {
+  state: 'title', // title | play | over
+  paused: false,
+  talking: false,
+  qte: false,
+  hp: 120,
+  maxHp: 120,
+  kills: 0,
+  combo: 0,
+  comboT: 0,
+  time: 0,
+  slowT: 0,
+  warnT: 0,
+  chapter: null,
 };
+
+/** 回春、汲取、灵狐疗伤等回复气血 */
+function heal(n) {
+  if (G.state !== 'play' || n <= 0 || G.hp >= G.maxHp) return;
+  G.hp = Math.min(G.maxHp, G.hp + n);
+  hud.setHP(G.hp, G.maxHp);
+  fx.number(hero.getChestPos(new THREE.Vector3()).setY(3).add(new THREE.Vector3((Math.random() - 0.5) * 1.5, 0, 0)), '+' + n, 'heal');
+}
+skills.onHeal = heal;
+
 // 境界提升提示
 const lvToast = document.getElementById('lvtoast');
 book.onLevel = (def, lv) => {
@@ -66,7 +95,8 @@ book.onLevel = (def, lv) => {
   lvToast.classList.add('show');
 };
 
-/** 切换角色：替换场景中的模型并刷新头像 */
+// ---------------- 角色 ----------------
+let wheel = null;
 function setHero(style) {
   if (hero) scene.remove(hero.root);
   heroStyle = style;
@@ -90,10 +120,28 @@ selEl.innerHTML = Object.entries(HEROES).map(([k, h]) => `
     <span class="hc-ava">${h.short}</span><b>${h.name}</b><small>${h.desc}</small>
   </button>`).join('');
 selEl.querySelectorAll('.hero-card').forEach((b) => b.addEventListener('click', () => setHero(b.dataset.h)));
-let wheel = null;
 setHero(heroStyle);
 
-/** 切换场景版本 */
+// 对话说话人：主角与当前首领
+dialog.resolveSpeaker = (id) => {
+  if (id === 'hero') { const h = HEROES[heroStyle]; return { name: h.name, char: h.short, color: h.color }; }
+  if (id === 'boss') {
+    const b = monsters.boss || pendingBoss();
+    const name = b?.def?.name || b?.name || '???';
+    return { name, char: name[0], color: '#b0203a' };
+  }
+  return SPEAKERS[id] || SPEAKERS.narr;
+};
+/** 对话发生在首领登场前时，找脚本中下一个首领 */
+function pendingBoss() {
+  const steps = campaign.ch?.steps || [];
+  for (let i = campaign.i; i < steps.length; i++) if (steps[i].t === 'boss') return { name: BOSS_NAMES[steps[i].id] };
+  return null;
+}
+import { BOSSES } from './bestiary.js';
+const BOSS_NAMES = Object.fromEntries(Object.entries(BOSSES).map(([k, v]) => [k, v.name]));
+
+// ---------------- 场景 ----------------
 function setTheme(name) {
   if (!THEMES[name]) return;
   const pace = world.targetSpeed / world.baseSpeed;
@@ -104,16 +152,20 @@ function setTheme(name) {
   world.speed = world.targetSpeed;
   monsters.setFlying(world.flying);
   hero.shadow.visible = !world.flying;
+  if (allies.ally?.hero.shadow) allies.ally.hero.shadow.visible = !world.flying;
+}
+function setTrialTheme(name) {
+  trialTheme = name;
+  if (G.state !== 'play' || G.chapter?.trial) setTheme(name);
   document.querySelectorAll('.scene-btn').forEach((b) => b.classList.toggle('on', b.dataset.s === name));
   try { localStorage.setItem('ssfml.scene', name); } catch { /* 忽略 */ }
 }
 document.querySelectorAll('.scene-select').forEach((el) => {
   el.innerHTML = Object.entries(THEMES).map(([k, t]) => `<button class="scene-btn" data-s="${k}" title="${t.desc}">${t.name}</button>`).join('');
 });
-document.querySelectorAll('.scene-btn').forEach((b) => b.addEventListener('click', () => setTheme(b.dataset.s)));
+document.querySelectorAll('.scene-btn').forEach((b) => b.addEventListener('click', () => setTrialTheme(b.dataset.s)));
+document.querySelectorAll('.scene-btn').forEach((b) => b.classList.toggle('on', b.dataset.s === trialTheme));
 monsters.setFlying(world.flying);
-document.querySelectorAll('.scene-btn').forEach((b) => b.classList.toggle('on', b.dataset.s === theme));
-const hud = new HUD();
 wheel = new SkillWheel(document.getElementById('wheel'), skills.list, (i) => { skills.current = i; });
 
 // 防线（剑气结界）
@@ -125,35 +177,12 @@ barrier.rotation.x = -Math.PI / 2;
 barrier.position.set(0, 0.06, DEF_LINE + 0.3);
 scene.add(barrier);
 
-// ---------------- 状态 ----------------
-const G = {
-  state: 'title', // title | play | over
-  paused: false,
-  hp: HERO_MAX_HP,
-  wave: 0,
-  waveT: 0,
-  spawnT: 0,
-  waveDone: false,
-  clearT: 0,
-  kills: 0,
-  combo: 0,
-  comboT: 0,
-  time: 0,
-  timeScale: 1,
-  slowT: 0,
-  progress: 0,
-  warnT: 0,
-};
-const PROG_TOTAL = WAVES.filter((w) => !w.boss).reduce((s, w) => s + w.dur, 0);
-
 function resize() {
   const w = app.clientWidth, h = app.clientHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  // 保证剑客所在深度横向可见约 15 个单位
   const dist = CAM_POS.distanceTo(new THREE.Vector3(0, 0, HERO_Z - 4));
-  const halfW = 6.0;
-  const hf = Math.atan(halfW / dist);
+  const hf = Math.atan(6.0 / dist);
   let vf = 2 * Math.atan(Math.tan(hf) / camera.aspect);
   vf = Math.min(vf, THREE.MathUtils.degToRad(78));
   camera.fov = THREE.MathUtils.radToDeg(vf);
@@ -163,13 +192,11 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
-// ---------------- 输入 ----------------
+// ---------------- 输入：点击 / 按住持续施法 ----------------
 const ray = new THREE.Raycaster();
 const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const ndc = new THREE.Vector2();
 const tapPoint = new THREE.Vector3();
-
-// 按住持续施法：手指按住期间，法术一冷却完就对手指位置再次释放；拖动可移动瞄准点
 const hold = { id: null, x: 0, y: 0 };
 const aim = new THREE.Mesh(
   new THREE.PlaneGeometry(1, 1),
@@ -179,6 +206,7 @@ aim.rotation.x = -Math.PI / 2;
 aim.renderOrder = 4;
 aim.visible = false;
 scene.add(aim);
+const canAct = () => G.state === 'play' && !G.paused && !G.talking;
 
 function groundAt(clientX, clientY, out) {
   const r = canvas.getBoundingClientRect();
@@ -189,41 +217,27 @@ function groundAt(clientX, clientY, out) {
   out.x = THREE.MathUtils.clamp(out.x, -9, 9);
   return out;
 }
-
-function tryCast(point, feedback) {
-  if (skills.cast(point)) {
-    wheel.pulse(skills.current);
-    return true;
-  }
-  if (feedback) {
-    fx.number(point.clone().setY(0.5), '冷却中', 'cool');
-    fx.ring(point, { color: 0x888888, from: 0.3, to: 1.0, life: 0.25, opacity: 0.6 });
-  }
+function tryCast(point) {
+  if (skills.cast(point)) { wheel.pulse(skills.current); return true; }
+  if (skills.locked[skills.current] > 0 && Math.random() < 0.1) fx.number(point.clone().setY(0.5), '法术被封', 'cool');
   return false;
 }
-
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  if (G.state !== 'play' || G.paused) return;
+  if (!canAct()) return;
   hold.id = e.pointerId;
   hold.x = e.clientX;
   hold.y = e.clientY;
   try { canvas.setPointerCapture(e.pointerId); } catch { /* 忽略 */ }
-  if (groundAt(e.clientX, e.clientY, tapPoint)) tryCast(tapPoint, false);
+  if (groundAt(e.clientX, e.clientY, tapPoint)) tryCast(tapPoint);
 });
-canvas.addEventListener('pointermove', (e) => {
-  if (e.pointerId !== hold.id) return;
-  hold.x = e.clientX;
-  hold.y = e.clientY;
-});
+canvas.addEventListener('pointermove', (e) => { if (e.pointerId === hold.id) { hold.x = e.clientX; hold.y = e.clientY; } });
 const release = (e) => { if (e.pointerId === hold.id) hold.id = null; };
 canvas.addEventListener('pointerup', release);
 canvas.addEventListener('pointercancel', release);
 canvas.addEventListener('lostpointercapture', release);
-
-/** 每帧：按住时自动连发，并显示瞄准圈 */
 function updateHold(t) {
-  const active = hold.id !== null && G.state === 'play' && !G.paused;
+  const active = hold.id !== null && canAct();
   aim.visible = active;
   if (!active) return;
   if (!groundAt(hold.x, hold.y, tapPoint)) return;
@@ -232,24 +246,19 @@ function updateHold(t) {
   aim.scale.setScalar(1.8 + Math.sin(t * 10) * 0.15);
   aim.material.color.set(ELEMENTS[s.elem].color);
   aim.material.opacity = skills.ready() ? 1 : 0.55;
-  if (skills.ready()) tryCast(tapPoint, false);
+  if (skills.ready()) tryCast(tapPoint);
 }
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play') openSettings(); });
 
-// ---------------- 事件 ----------------
-/**
- * 剑客受伤：顿帧、后仰击退、爪痕、闪红、面板抖动、残影血条、音效、震动
- * @param {number} dmg
- * @param {THREE.Vector3} [from] 攻击来源（用于爪痕位置）
- */
+// ---------------- 受伤 ----------------
 function hurt(dmg, from) {
   if (G.state !== 'play') return;
-  if (skills.guardT > 0) dmg = Math.max(1, Math.round(dmg * 0.5)); // 护体减伤
+  if (skills.guardT > 0) dmg = Math.max(1, Math.round(dmg * 0.5));
   const big = dmg >= 9;
   G.hp -= dmg;
-  G.hitStop = big ? 0.12 : 0.06; // 顿帧
+  G.hitStop = big ? 0.12 : 0.06;
   hero.hit(big ? 1.6 : 0.8);
   const chest = hero.getChestPos(new THREE.Vector3());
   const at = from ? chest.clone().lerp(from, 0.25).setY(chest.y) : chest;
@@ -259,12 +268,12 @@ function hurt(dmg, from) {
   fx.number(chest.clone().setY(3.2), '-' + dmg, big ? 'hurt heavy' : 'hurt');
   hud.flash(big ? 'rgba(255,0,0,0.75)' : 'rgba(255,30,30,0.5)');
   hud.hurtShake(big);
-  hud.setHP(G.hp, HERO_MAX_HP);
+  hud.setHP(G.hp, G.maxHp);
   barrier.material.color.set(0xff4040);
   G.barrierT = 0.3;
   sfx(big ? 'hurtBig' : 'hurt');
   navigator.vibrate?.(big ? [40, 30, 60] : 30);
-  if (G.hp <= 0) { gameOver(false); return; }
+  if (G.hp <= 0) { gameOver(); return; }
   // 剑气反震：3 秒内被打 4 下，自动震开身边魔怪（冷却 10 秒）
   G.recentHits = (G.recentHits || []).filter((t) => G.time - t < 3);
   G.recentHits.push(G.time);
@@ -274,12 +283,10 @@ function hurt(dmg, from) {
     setTimeout(repel, 150);
   }
 }
-
 function repel() {
   if (G.state !== 'play') return;
   const c = new THREE.Vector3(0, 0.3, HERO_Z);
   fx.ring(c, { color: 0x9fe8ff, from: 1, to: 16, life: 0.5 });
-  fx.ring(c, { color: 0xffffff, from: 0.5, to: 10, life: 0.35 });
   fx.spark(c.clone().setY(1.5), 60, { color: 0xbff4ff, speed: 14, size: 0.6, up: 1, drag: 3 });
   fx.flash(c, 0xbfe8ff, 120, 0.3);
   fx.shake(0.7);
@@ -287,24 +294,34 @@ function repel() {
   sfx('hurtBig');
   for (const m of monsters.inRadius(c, 6)) {
     if (m.type === 'boss') continue;
-    monsters.damage(m, 60, { kind: 'sword', knock: new THREE.Vector3((m.root.position.x) * 0.8, 0, -9) });
+    monsters.damage(m, 60, { kind: 'sword', knock: new THREE.Vector3(m.root.position.x * 0.8, 0, -9) });
     m.atkPhase = null;
     monsters.showAlert(m, false);
   }
 }
 
+// ---------------- 魔怪 / 首领事件 ----------------
 monsters.on('melee', (m) => hurt(m.dmg, m.root.position));
 monsters.on('windup', () => sfx('warn'));
 monsters.on('shotHit', (s) => {
+  if (s.noDmg) { fx.spark(s.pos, 18, { color: s.color, speed: 5, size: 0.4 }); return; }
   if (s.big) {
-    fx.spark(s.pos, 60, { color: 0xc060ff, speed: 10, size: 0.7 });
-    fx.ring(new THREE.Vector3(0, 0, HERO_Z), { color: 0xb040ff, from: 1, to: 8, life: 0.5 });
-  } else fx.spark(s.pos, 14, { color: 0xe080ff, speed: 5, size: 0.4 });
+    fx.spark(s.pos, 60, { color: s.color, speed: 10, size: 0.7 });
+    fx.ring(new THREE.Vector3(0, 0, HERO_Z), { color: s.color, from: 1, to: 8, life: 0.5 });
+  } else fx.spark(s.pos, 14, { color: s.color, speed: 5, size: 0.4 });
   hurt(s.dmg, s.pos);
 });
 monsters.on('kill', (m) => {
-  if (m.lastSrc) book.addXp(m.lastSrc, 2); // 斩杀额外熟练度
-  if (m.type === 'boss') { victory(); return; }
+  if (m.lastSrc) book.addXp(m.lastSrc, 2);
+  if (m.type === 'boss') {
+    hud.showBoss(false);
+    hud.showCharge(false);
+    G.slowT = 1.2;
+    fx.shake(1);
+    hud.showBanner('击败 · ' + m.def.name, '', 1800);
+    return;
+  }
+  if (m.type === 'totem') return;
   G.kills++;
   G.combo++;
   G.comboT = 1.6;
@@ -312,154 +329,205 @@ monsters.on('kill', (m) => {
   hud.showCombo(G.combo);
 });
 monsters.on('bossArrive', (m) => {
-  hud.showBoss(true, m.def.name);
+  hud.showBoss(true, (m.spec?.mini ? '' : '') + m.def.name);
   hud.setBoss(m.hp, m.maxHp);
   fx.shake(0.8);
-  fx.ring(new THREE.Vector3(0, 0, m.root.position.z), { color: 0xa040ff, from: 2, to: 16, life: 0.8 });
+  fx.ring(new THREE.Vector3(0, 0, m.root.position.z), { color: m.spec?.shot ?? 0xa040ff, from: 2, to: 16, life: 0.8 });
 });
-monsters.on('bossEnrage', () => hud.showBanner('魔君化金', '五行转为金，火可克之！', 2000));
-monsters.on('chargeStart', () => { hud.showCharge(true); G.warnT = 0; });
+monsters.on('bossSay', (m, text) => dialog.bark(() => (m.dead ? null : m.root.position.clone().setY(m.height + 0.8)), `${m.def.name}：${text}`, '#b0203a', 3.2));
+monsters.on('bossPhase', (m, P, i) => {
+  hud.showBanner(`${m.def.name} · ${'一二三'[i]}阶段`, P.elem ? `五行转为「${ELEMENTS[P.elem].name}」，换用克制的法术！` : '攻势加快！', 2200);
+});
+monsters.on('lockSkill', (m, t) => {
+  skills.lock(skills.current, t);
+  dialog.hint(`「${skills.list[skills.current].name}」被封印 ${t} 秒——拨动法轮换一个法术！`);
+});
+const fogEl = document.getElementById('fogfx');
+let fogT = 0;
+monsters.on('fog', (m, t) => {
+  fogT = progress.cleared.includes(2) ? t * 0.5 : t; // 破妄剑瞳：幻雾减半
+  fogEl.classList.add('on');
+});
+monsters.on('shield', (m, on) => { if (on) dialog.hint(`${m.def.name}开启护体：先击碎紫色阵眼！`); });
+monsters.on('chargeStart', (m, isHeal) => { hud.showCharge(true, isHeal); G.warnT = 0; });
 monsters.on('chargeTick', (m, t, b) => {
   hud.setCharge(t, b);
   G.warnT -= G.dt;
   if (G.warnT <= 0) {
     G.warnT = 0.4;
-    fx.ring(new THREE.Vector3(0, 0, HERO_Z), { color: 0xff3040, from: 4.5, to: 1.5, life: 0.4, opacity: 0.8 });
+    if (m.state === 'charge') fx.ring(new THREE.Vector3(0, 0, HERO_Z), { color: 0xff3040, from: 4.5, to: 1.5, life: 0.4, opacity: 0.8 });
   }
 });
 monsters.on('chargeEnd', (m, broken) => {
   hud.showCharge(false);
-  if (broken) monsters.damage(m, 150, { kind: 'big', critRate: 0 });
+  if (broken) monsters.damage(m, m.maxHp * 0.03, { kind: 'big', critRate: 0 });
 });
 monsters.on('damage', (m) => { if (m.type === 'boss') hud.setBoss(m.hp, m.maxHp); });
+monsters.on('qte', (m) => startQte(m));
+
+// ---------------- 终章：封魔大阵 QTE ----------------
+const qteEl = document.getElementById('qte');
+function startQte(m) {
+  G.qte = true;
+  hold.id = null;
+  const slots = [[22, 28], [50, 22], [78, 28], [20, 50], [50, 46], [80, 50], [28, 70], [72, 70]].sort(() => Math.random() - 0.5).slice(0, 5);
+  const marks = ['乾', '坤', '震', '巽', '离'];
+  qteEl.innerHTML = `<div class="qte-title">封魔大阵 · 依次点亮符印</div><div class="qte-bar"><i></i></div>` +
+    slots.map(([x, y], i) => `<button class="qte-rune" data-i="${i}" style="left:${x}%;top:${y}%"><b>${i + 1}</b>${marks[i]}</button>`).join('');
+  qteEl.classList.remove('hidden');
+  let nextI = 0;
+  const limit = 7;
+  const t0 = performance.now();
+  const bar = qteEl.querySelector('.qte-bar i');
+  const end = (ok) => {
+    clearInterval(timer);
+    qteEl.classList.add('hidden');
+    G.qte = false;
+    if (ok) {
+      hud.showBanner('封魔大阵 · 成！', '九道金光镇压魔相', 2000);
+      fx.flash(m.root.position, 0xffe080, 240, 0.6);
+      for (let k = 0; k < 9; k++) fx.ring(m.root.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * 8, 0, (Math.random() - 0.5) * 4)), { color: 0xffe080, from: 1, to: 6, life: 0.8 });
+    } else hud.showBanner('大阵溃散', '魔相反噬！', 1600);
+    monsters.qteResult(m, ok, hero.getChestPos(new THREE.Vector3()));
+  };
+  const timer = setInterval(() => {
+    const k = (performance.now() - t0) / 1000 / limit;
+    bar.style.width = Math.max(0, 100 - k * 100) + '%';
+    if (k >= 1) end(false);
+  }, 50);
+  qteEl.querySelectorAll('.qte-rune').forEach((b) => b.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    if (+b.dataset.i === nextI) {
+      b.classList.add('lit');
+      sfx('warn');
+      nextI++;
+      if (nextI >= 5) end(true);
+    } else {
+      b.classList.remove('wrong'); void b.offsetWidth; b.classList.add('wrong');
+    }
+  }));
+}
+
+// ---------------- 关卡导演 ----------------
+const campaign = new Campaign({
+  monsters, dialog, hud, allies,
+  setTheme,
+  talk(lines, done) {
+    G.talking = true;
+    hold.id = null;
+    dialog.show(lines, () => { G.talking = false; done(); });
+  },
+  bark(who, text) {
+    if (allies.ally && SPEAKERS[who] && allies.ally.spec.speaker === who) allies.say(text);
+    else dialog.bark(() => hero.getChestPos(new THREE.Vector3()).setY(3.6), `${dialog.resolveSpeaker(who).name}：${text}`);
+  },
+  onReward(ch, done) {
+    if (ch.trial) { done(); return; }
+    if (!progress.cleared.includes(ch.no)) { progress.cleared.push(ch.no); book.addPages(ch.reward.pages || 2); }
+    saveProgress();
+    const el = document.getElementById('reward');
+    el.querySelector('.rw-chapter').textContent = `第${CN_NUM[ch.no]}章 · 完`;
+    el.querySelector('.rw-name').textContent = ch.name;
+    el.querySelector('.rw-title').textContent = ch.reward.title;
+    el.querySelector('.rw-text').textContent = ch.reward.text;
+    el.classList.remove('hidden');
+    G.talking = true;
+    el.querySelector('.btn-main').onclick = () => { el.classList.add('hidden'); G.talking = false; done(); };
+  },
+  onSection() {
+    if (G.state !== 'play' || G.hp >= G.maxHp) return;
+    const n = Math.round(G.maxHp * 0.25);
+    G.hp = Math.min(G.maxHp, G.hp + n);
+    hud.setHP(G.hp, G.maxHp);
+    fx.number(hero.getChestPos(new THREE.Vector3()).setY(3.2), '回气 +' + n, 'heal');
+  },
+  onFinish(ch) {
+    G.state = 'over';
+    world.setPace(0.3);
+    allies.clear();
+    if (ch.trial) showResult(true);
+    else openChapters(ch.no < 9 ? ch.no + 1 : ch.no);
+  },
+});
 
 // ---------------- 流程 ----------------
-function startWave(i) {
-  G.wave = i;
-  G.waveT = 0;
-  G.spawnT = 1.2;
-  G.waveDone = false;
-  G.raided = !!WAVES[i].boss;
-  G.clearT = 0;
-  const w = WAVES[i];
-  hud.setWave(i + 1, WAVES.length, w.boss ? '首领：' + w.name : w.name);
-  if (w.boss) {
-    world.setPace(0.18);
-    hud.showBanner('首领 · ' + w.name, w.sub, 2600);
-    setTimeout(() => { if (G.state === 'play') monsters.spawn('boss', 0, -40); }, 1500);
-  } else {
-    world.setPace(1);
-    world.spawnPailou();
-    hud.showBanner(`第${'一二三四五六七八九十'[i]}波 · ${w.name}`, w.sub);
-  }
-}
-
-function pickType(mix) {
-  let r = Math.random();
-  for (const [k, v] of Object.entries(mix)) { r -= v; if (r <= 0) return k; }
-  return Object.keys(mix)[0];
-}
-
-function updateWaves(dt) {
-  const w = WAVES[G.wave];
-  G.waveT += dt;
-  if (w.boss) return;
-  // 波次中段：妖群突袭——一圈小妖在近处现身齐扑，保证每波都有贴身压力
-  if (!G.raided && G.waveT > w.dur * 0.55) {
-    G.raided = true;
-    const n = 5 + Math.round(G.wave * 1.5);
-    hud.showBanner('妖群突袭', '近身的小妖会连续抓挠，用火球清场！', 1500);
-    for (let j = 0; j < n; j++) {
-      const a = (j / (n - 1) - 0.5) * 2.2;
-      monsters.spawn('imp', Math.sin(a) * LANE, -13 - Math.cos(a) * 3, { hpMul: 1 + G.wave * 0.1 });
-    }
-  }
-  if (G.waveT < w.dur) {
-    G.progress = (WAVES.slice(0, G.wave).reduce((s, x) => s + (x.dur || 0), 0) + G.waveT) / PROG_TOTAL;
-    G.spawnT -= dt;
-    // 同屏上限：保证手机帧率，也避免堆怪到无法挽回
-    if (G.spawnT <= 0 && monsters.list.filter((m) => !m.dead).length >= 30) G.spawnT = 0.3;
-    if (G.spawnT <= 0) {
-      // 后半程刷怪加快
-      const k = G.waveT / w.dur;
-      G.spawnT = w.rate * (1.15 - k * 0.35) * (0.7 + Math.random() * 0.6);
-      const mods = { hpMul: 1 + G.wave * 0.1 };
-      if (Math.random() < (w.pack || 0)) {
-        // 妖群：一排小妖同时扑来，逼玩家用范围法术
-        const n = 3 + Math.floor(Math.random() * 3);
-        const cx = (Math.random() * 2 - 1) * (LANE - 2);
-        for (let j = 0; j < n; j++) {
-          monsters.spawn('imp', THREE.MathUtils.clamp(cx + (j - (n - 1) / 2) * 1.3, -LANE, LANE), SPAWN_Z + Math.abs(j - (n - 1) / 2) * 0.8, mods);
-        }
-      } else {
-        const n = Math.random() < 0.2 + G.wave * 0.1 ? 2 : 1;
-        for (let j = 0; j < n; j++) {
-          monsters.spawn(pickType(w.mix), (Math.random() * 2 - 1) * LANE, SPAWN_Z + Math.random() * 4, mods);
-        }
-      }
-    }
-  } else {
-    // 等待清场（最多 6 秒）
-    G.clearT += dt;
-    const alive = monsters.list.filter((m) => !m.dead).length;
-    if (alive === 0 || G.clearT > 6) {
-      if (G.wave + 1 < WAVES.length) {
-        // 波次间回气：清场多回一些
-        const heal = alive === 0 ? 25 : 15;
-        if (G.hp < HERO_MAX_HP) {
-          G.hp = Math.min(HERO_MAX_HP, G.hp + heal);
-          hud.setHP(G.hp, HERO_MAX_HP);
-          fx.number(hero.getChestPos(new THREE.Vector3()).setY(3.2), '+' + heal, 'heal');
-        }
-        startWave(G.wave + 1);
-      }
-    }
-  }
-}
-
-function startGame() {
+function startGame(ch) {
+  initAudio();
   hold.id = null;
   monsters.clear();
   skills.clear();
   fx.clear();
-  Object.assign(G, { state: 'play', paused: false, hitStop: 0, heartT: 0, recentHits: [], repelReady: 0, hp: HERO_MAX_HP, kills: 0, combo: 0, time: 0, timeScale: 1, slowT: 0, progress: 0 });
-  hud.setHP(G.hp, HERO_MAX_HP);
+  dialog.clear();
+  allies.clear();
+  G.chapter = ch;
+  G.maxHp = maxHp();
+  skills.dmgBonus = 1 + 0.05 * clearedCount();
+  Object.assign(G, { state: 'play', paused: false, talking: false, qte: false, hitStop: 0, heartT: 0, recentHits: [], repelReady: 0, hp: G.maxHp, kills: 0, combo: 0, time: 0, slowT: 0 });
+  fogT = 0;
+  fogEl.classList.remove('on');
+  setTheme(ch.trial ? trialTheme : ch.scene);
+  world.setPace(1);
+  hud.setHP(G.hp, G.maxHp);
   hud.setKills(0);
   hud.showBoss(false);
   hud.showCharge(false);
   hud.setBoss(1, 1);
-  document.getElementById('screen-start').classList.add('hidden');
-  document.getElementById('screen-result').classList.add('hidden');
-  startWave(0);
+  hud.setWave(ch.trial ? '自由试炼' : `第${CN_NUM[ch.no]}章`, ch.name, '');
+  for (const id of ['screen-start', 'screen-result', 'chapters', 'reward']) document.getElementById(id).classList.add('hidden');
+  campaign.start(ch);
 }
 
 function gameOver() {
   G.state = 'over';
   world.setPace(0);
   hud.showCharge(false);
+  dialog.clear();
   setTimeout(() => showResult(false), 900);
-}
-
-function victory() {
-  G.state = 'over';
-  G.slowT = 1.6;
-  hud.showCharge(false);
-  hud.showBoss(false);
-  fx.shake(1);
-  hud.showBanner('封魔成功', '魔君已伏诛', 2400);
-  setTimeout(() => showResult(true), 2200);
 }
 
 function showResult(win) {
   const el = document.getElementById('screen-result');
   el.classList.remove('hidden');
   el.querySelector('.result').classList.toggle('win', win);
-  document.getElementById('result-title').textContent = win ? '封魔成功' : (heroStyle === 'male' ? '剑客力竭' : '剑仙力竭');
-  document.getElementById('result-sub').textContent = win ? '镇山魔君已被封印，蜀山重归清宁' : `止步于第 ${G.wave + 1} 波 · ${WAVES[G.wave].name}`;
+  document.getElementById('result-title').textContent = win ? '试炼完成' : (heroStyle === 'male' ? '剑客力竭' : '剑仙力竭');
+  const ch = G.chapter;
+  document.getElementById('result-sub').textContent = win ? '镇山魔君已被封印' : `止步于 ${campaign.label} · ${campaign.section}`;
   const t = Math.floor(G.time);
   document.getElementById('result-stats').innerHTML =
-    `斩妖：${G.kills}<br>用时：${Math.floor(t / 60)}分${t % 60}秒<br>剩余气血：${Math.max(0, Math.ceil(G.hp))}/${HERO_MAX_HP}`;
+    `斩妖：${G.kills}<br>用时：${Math.floor(t / 60)}分${t % 60}秒<br>剩余气血：${Math.max(0, Math.ceil(G.hp))}/${G.maxHp}`;
+  document.getElementById('btn-retry').onclick = () => startGame(ch);
 }
+
+// ---------------- 章节选择 ----------------
+const chaptersEl = document.getElementById('chapters');
+function openChapters(focus) {
+  document.getElementById('screen-start').classList.add('hidden');
+  document.getElementById('screen-result').classList.add('hidden');
+  const list = chaptersEl.querySelector('.ch-list');
+  list.innerHTML = CHAPTERS.map((c) => {
+    const ok = unlocked(c.no);
+    const done = progress.cleared.includes(c.no);
+    return `<button class="ch-card ${ok ? '' : 'locked'} ${focus === c.no ? 'focus' : ''}" data-no="${c.no}" style="--cc:${c.color}" ${ok ? '' : 'disabled'}>
+      <span class="ch-no">第${CN_NUM[c.no]}章</span>
+      <b>${c.name}</b>
+      <span class="ch-scene">${(c.scenes || [c.scene]).map((s) => THEMES[s].name).join(' → ')}</span>
+      <small>${ok ? c.summary : '通关上一章后解锁'}</small>
+      <i class="ch-state">${done ? '已通关 · ' + c.reward.title : ok ? '可挑战' : '未解锁'}</i>
+    </button>`;
+  }).join('');
+  list.querySelectorAll('.ch-card').forEach((b) => b.addEventListener('click', () => startGame(CHAPTERS[+b.dataset.no - 1])));
+  chaptersEl.querySelector('.ch-bonus').textContent = `已通关 ${clearedCount()} 章 · 全伤害 +${clearedCount() * 5}% · 气血上限 ${maxHp()}`;
+  chaptersEl.querySelector('[data-act=unlock]').textContent = progress.unlockAll ? '解锁全部：开' : '解锁全部：关';
+  chaptersEl.classList.remove('hidden');
+  const f = list.querySelector('.focus');
+  if (f) setTimeout(() => f.scrollIntoView({ block: 'center' }), 50);
+}
+chaptersEl.querySelector('[data-act=trial]').addEventListener('click', () => startGame(TRIAL));
+chaptersEl.querySelector('[data-act=back]').addEventListener('click', () => { chaptersEl.classList.add('hidden'); document.getElementById('screen-start').classList.remove('hidden'); G.state = 'title'; });
+chaptersEl.querySelector('[data-act=unlock]').addEventListener('click', () => { progress.unlockAll = !progress.unlockAll; saveProgress(); openChapters(); });
+chaptersEl.querySelector('[data-act=reset]').addEventListener('click', () => { progress.cleared = []; saveProgress(); openChapters(); });
+document.getElementById('btn-start').addEventListener('click', () => { initAudio(); openChapters(); });
+document.getElementById('btn-chapters').addEventListener('click', () => openChapters(G.chapter?.no));
 
 // ---------------- 设置 ----------------
 const settingsEl = document.getElementById('settings');
@@ -475,8 +543,15 @@ function applyHand(v) {
   try { localStorage.setItem('ssfml.hand', v); } catch { /* 忽略 */ }
 }
 document.getElementById('btn-settings').addEventListener('click', openSettings);
+document.getElementById('btn-quit').addEventListener('click', () => {
+  settingsEl.classList.add('hidden');
+  G.paused = false;
+  G.state = 'over';
+  monsters.clear(); skills.clear(); dialog.clear(); allies.clear();
+  hud.showBoss(false); hud.showCharge(false);
+  openChapters(G.chapter?.no);
+});
 
-// ---------------- 技能配置页 ----------------
 const skillPage = new SkillPage(document.getElementById('skillpage'), book);
 let pageFromGame = false;
 skillPage.onClose = () => {
@@ -495,10 +570,6 @@ document.querySelectorAll('#seg-hand button').forEach((b) => b.addEventListener(
 let savedHand = 'left';
 try { savedHand = localStorage.getItem('ssfml.hand') || 'left'; } catch { /* 忽略 */ }
 applyHand(savedHand);
-
-document.getElementById('btn-start').addEventListener('click', () => { initAudio(); startGame(); });
-document.getElementById('btn-retry').addEventListener('click', () => { initAudio(); startGame(); });
-
 function applySound(v) {
   setSound(v === 'on');
   document.querySelectorAll('#seg-sound button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
@@ -514,13 +585,17 @@ const VIEW = params.get('view');
 const VIEW_ANG = +(params.get('ang') || 0);
 const clock = new THREE.Clock();
 let elapsed = 0;
+const _t = new THREE.Vector3();
+const _t2 = new THREE.Vector3();
 function frame() {
   requestAnimationFrame(frame);
-  let dt = Math.min(clock.getDelta(), 0.05);
-  if (G.paused) dt = 0;
+  const raw = Math.min(clock.getDelta(), 0.05);
+  let dt = raw;
+  if (G.paused || G.talking) dt = 0;
+  if (G.qte) dt *= 0.25;
   if (G.slowT > 0) { G.slowT -= dt; dt *= 0.3; }
-  if (G.hitStop > 0) { G.hitStop -= dt; dt *= 0.08; } // 受击顿帧
-  if (G.state === 'play' && !G.paused && G.hp < HERO_MAX_HP * 0.35) {
+  if (G.hitStop > 0) { G.hitStop -= dt; dt *= 0.08; }
+  if (G.state === 'play' && dt > 0 && G.hp < G.maxHp * 0.35) {
     G.heartT = (G.heartT || 0) - dt;
     if (G.heartT <= 0) { G.heartT = 1; sfx('heart'); }
   }
@@ -528,22 +603,24 @@ function frame() {
     G.barrierT -= dt;
     if (G.barrierT <= 0) barrier.material.color.set(0x8fe0ff);
   }
+  if (fogT > 0) { fogT -= dt; if (fogT <= 0) fogEl.classList.remove('on'); }
   elapsed += dt;
   G.dt = dt;
 
-  world.update(dt, elapsed);
-  hero.update(dt);
+  world.update(G.talking ? raw * 0.3 : dt, elapsed);
+  hero.update(G.talking ? raw : dt);
   const scroll = world.playScroll;
-  if (G.state === 'play') {
+  if (G.state === 'play' && dt > 0) {
     G.time += dt;
-    updateWaves(dt);
+    campaign.update(dt);
     if (G.comboT > 0) { G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
   }
   if (G.state !== 'title') {
     monsters.update(dt, scroll, hero);
     skills.update(dt, scroll);
   }
-  // 剑尾粒子
+  allies.update(G.talking ? raw : dt, G.state === 'play' && dt > 0, heal);
+  dialog.update(raw);
   if (dt > 0 && Math.random() < 0.7) {
     const p = hero.root.position;
     fx.glow.emit(_t.set(p.x + (Math.random() - 0.5) * 0.4, hero.bob.position.y - 0.1, p.z + 1.6), _t2.set((Math.random() - 0.5) * 0.4, 0.2, 2.5),
@@ -552,13 +629,12 @@ function frame() {
   fx.update(dt, scroll);
   barrier.material.opacity = 0.35 + Math.sin(elapsed * 3) * 0.12;
 
-  hud.setProgress(G.wave >= WAVES.length - 1 ? 1 : G.progress);
+  hud.setProgress(campaign.progress());
   hud.setYaoqi(monsters.totalWn(), 24);
   updateHold(elapsed);
-  wheel.updateCd(skills.cd, skills.cdMax);
+  wheel.updateCd(skills.cd, skills.cdMax, skills.locked);
 
   if (VIEW) {
-    // 调试：角色特写
     const a = elapsed * 0.4 + VIEW_ANG;
     camera.position.set(Math.sin(a) * 5.5, 3.2, HERO_Z + Math.cos(a) * 5.5);
     camera.lookAt(0, 2.0, HERO_Z);
@@ -568,9 +644,10 @@ function frame() {
   }
   renderer.render(scene, camera);
 }
-const _t = new THREE.Vector3();
-const _t2 = new THREE.Vector3();
 frame();
 
 // 调试入口
-window.__game = { renderer, book, skillPage, skillIcon, G, monsters, skills, get hero() { return hero; }, setHero, setTheme, get world() { return world; }, startGame, startWave, camera };
+window.__game = {
+  renderer, book, skillPage, skillIcon, G, monsters, skills, campaign, dialog, allies, progress, CHAPTERS, TRIAL,
+  get hero() { return hero; }, setHero, setTheme, get world() { return world; }, startGame, camera,
+};

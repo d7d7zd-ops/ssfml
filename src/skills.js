@@ -112,6 +112,7 @@ export class SkillSystem {
     this.pools = [];
     this.guardT = 0;
     this.gourdsOut = 0;
+    this.dmgBonus = 1; // 主线成长带来的全伤害加成
     this.onHeal = null; // (n) => void
     monsters.on('wallHit', (w, m) => this.wallHit(w, m));
     monsters.on('nova', (m) => this.explosion(m.center(new THREE.Vector3()), 2.2, 60, SKILL_MAP.frost, { freeze: 1 }, { color: 0xbfe8ff, ring: 0x9fdcff }));
@@ -128,10 +129,14 @@ export class SkillSystem {
     this.list = this.book.loadout(this.hero.style).map((id) => SKILL_MAP[id]);
     this.cd = this.list.map(() => 0);
     this.cdMax = this.list.map((d) => d.cd);
+    this.locked = this.list.map(() => 0);
     this.current = Math.min(this.current, this.list.length - 1);
   }
 
-  ready(i = this.current) { return this.cd[i] <= 0; }
+  ready(i = this.current) { return this.cd[i] <= 0 && !(this.locked?.[i] > 0); }
+
+  /** 首领“封法”：锁住某个槽位若干秒 */
+  lock(slot, t) { if (this.locked) this.locked[slot] = Math.max(this.locked[slot], t); }
 
   cast(target) {
     const i = this.current;
@@ -174,7 +179,7 @@ export class SkillSystem {
   hit(m, dmg, def, p, extra = {}) {
     const M = this.monsters;
     if (m.dead) return;
-    M.damage(m, dmg, { elem: def.elem, src: def.id, critRate: p.crit, keBonus: p.keBonus, knock: extra.knock, quiet: extra.quiet });
+    M.damage(m, dmg * this.dmgBonus, { elem: def.elem, src: def.id, critRate: p.crit, keBonus: p.keBonus, knock: extra.knock, quiet: extra.quiet });
     if (!extra.noStatus) {
       M.applyStatus(m, {
         slow: p.slow, stun: p.stun, freeze: p.freeze, root: p.root, vuln: p.vuln, nova: p.nova, spread: p.spread, src: def.id,
@@ -1248,6 +1253,7 @@ export class SkillSystem {
   // ================= 帧更新 =================
   update(dt, scroll = 0) {
     for (let i = 0; i < this.cd.length; i++) this.cd[i] = Math.max(0, this.cd[i] - dt);
+    if (this.locked) for (let i = 0; i < this.locked.length; i++) this.locked[i] = Math.max(0, this.locked[i] - dt);
     if (this.guardT > 0) {
       this.guardT -= dt;
       if (Math.random() < dt * 20) {
@@ -1283,6 +1289,7 @@ export class SkillSystem {
     for (const pl of this.pools) this.scene.remove(pl.mesh);
     this.pools.length = 0;
     this.cd.fill(0);
+    this.locked?.fill(0);
     this.guardT = 0;
     this.gourdsOut = 0;
     this.hero?.setGourdInHand?.(true);

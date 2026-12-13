@@ -249,6 +249,16 @@ export const THEMES = {
   clouds: { name: '云海仙峰', desc: '石峰拔出云海，御剑穿行' },
   valley: { name: '青峰峡谷', desc: '万丈峡谷，飞瀑长河' },
   dusk: { name: '落霞浮岛', desc: '夕照下的浮空仙岛' },
+  // 九章大世界场景
+  town: { name: '青溪古镇', desc: '烟雨江南、青瓦白墙、竹林溪水', story: true },
+  ghost: { name: '幽冥鬼市', desc: '永夜灯笼、纸扎建筑、青色鬼火', story: true },
+  forest: { name: '万妖迷林', desc: '荧光巨树、瘴气沼泽', story: true },
+  desert: { name: '楼兰古遗迹', desc: '烈日黄沙、半埋神殿、风蚀巨像', story: true },
+  ice: { name: '蓬莱冰原', desc: '极光冰川、冰封巨舰', story: true },
+  deepsea: { name: '东海归墟', desc: '深海龙宫、发光珊瑚', story: true },
+  lava: { name: '不周赤焰山', desc: '熔岩火海、黑曜石锁链', story: true },
+  stars: { name: '碎星天宫', desc: '失重浮岛、星河倒挂', story: true },
+  blood: { name: '九幽血海', desc: '血色苍穹、白骨魔殿、魔气漩涡', story: true },
 };
 
 export class World {

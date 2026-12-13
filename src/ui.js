@@ -125,8 +125,9 @@ export class SkillWheel {
   }
 
   /** 冷却显示 */
-  updateCd(cd, cdMax = []) {
+  updateCd(cd, cdMax = [], locked = []) {
     cd.forEach((v, i) => {
+      this.items[i]?.classList.toggle('locked', locked[i] > 0);
       const max = cdMax[i] || this.skills[i].cd;
       const k = v > 0 ? Math.min(1, v / max) : 0;
       const [m, t] = this.cdEls[i];
@@ -184,15 +185,15 @@ export class HUD {
     this.hpText.textContent = `${Math.max(0, Math.ceil(hp))}/${max}`;
   }
 
-  setWave(n, total, sub) {
-    this.waveNo.textContent = n;
-    this.waveTotal.textContent = total;
+  /** 顶部：章节 + 小节 */
+  setWave(label, title, sub) {
+    document.querySelector('#wave-panel .wave-title').innerHTML = `${label} · <b>${title}</b>`;
     this.waveSub.textContent = sub;
   }
 
   setProgress(k) {
     this.prog.style.width = Math.min(100, k * 100) + '%';
-    this.progText.textContent = `前行 ${Math.floor(Math.min(1, k) * 100)}%`;
+    this.progText.textContent = `进度 ${Math.floor(Math.min(1, k) * 100)}%`;
   }
 
   setYaoqi(v, max) {
@@ -212,7 +213,10 @@ export class HUD {
     this.bossText.textContent = `${Math.max(0, Math.ceil(hp))} / ${max}`;
   }
 
-  showCharge(on) { this.charge.classList.toggle('hidden', !on); }
+  showCharge(on, heal = false) {
+    this.charge.classList.toggle('hidden', !on);
+    if (on) document.querySelector('#charge .charge-title').textContent = heal ? '首领正在回元！快集火打断！' : '首领蓄力中！快集火打断！';
+  }
   setCharge(t, b) {
     this.chargeFill.style.width = Math.min(100, t * 100) + '%';
     this.breakFill.style.width = Math.min(100, b * 100) + '%';
