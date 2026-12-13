@@ -212,7 +212,8 @@ export class Talents {
     if (!this.state.heroes[style]) this.state.heroes[style] = { lv: 1, xp: 0, nodes: [] };
     return this.state.heroes[style];
   }
-  points(style) { const h = this.hero(style); return h.lv - 1 - h.nodes.length; }
+  /** 可用天赋点：每级 1 点（1 级即有 1 点） */
+  points(style) { const h = this.hero(style); return h.lv - h.nodes.length; }
 
   addXp(style, n) {
     const h = this.hero(style);

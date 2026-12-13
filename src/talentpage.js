@@ -67,8 +67,10 @@ export class TalentPage {
   bindBoard() {
     const svg = this.root.querySelector('.tp-svg');
     const rect = () => svg.getBoundingClientRect();
-    let moved = 0, last = null, pinch = null;
+    let moved = 0, last = null, pinch = null, downNode = null;
     svg.addEventListener('pointerdown', (e) => {
+      // 指针捕获后松手事件的目标会变成整张 svg，所以按下时就记住点中的节点
+      downNode = e.target.closest?.('[data-id]') || null;
       svg.setPointerCapture(e.pointerId);
       this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
       moved = 0;
@@ -98,9 +100,10 @@ export class TalentPage {
     const up = (e) => {
       this.ptrs.delete(e.pointerId);
       if (this.ptrs.size < 2) pinch = null;
-      if (moved <= 6 && this.ptrs.size === 0) {
-        const n = e.target.closest?.('[data-id]');
-        if (n) { this.sel = n.dataset.id; this.render(true); }
+      if (moved <= 6 && this.ptrs.size === 0 && downNode) {
+        this.sel = downNode.dataset.id;
+        downNode = null;
+        this.render(true);
       }
     };
     svg.addEventListener('pointerup', up);
