@@ -154,6 +154,9 @@ export class HUD {
     const $ = (id) => document.getElementById(id);
     this.$ = $;
     this.hpFill = document.querySelector('#hero-panel .hp i');
+    this.hpGhost = document.querySelector('#hero-panel .hp .ghost');
+    this.heroPanel = $('hero-panel');
+    this.lowEl = $('lowhp');
     this.hpText = $('hp-text');
     this.waveNo = $('wave-no');
     this.waveTotal = $('wave-total');
@@ -180,7 +183,9 @@ export class HUD {
   setHP(hp, max) {
     const k = Math.max(0, hp / max);
     this.hpFill.style.width = k * 100 + '%';
+    this.hpGhost.style.width = k * 100 + '%'; // 残影条延迟跟随，显示刚掉的那一截
     this.hpFill.classList.toggle('low', k < 0.3);
+    this.lowEl.classList.toggle('on', k < 0.35 && hp > 0);
     this.hpText.textContent = `${Math.max(0, Math.ceil(hp))}/${max}`;
   }
 
@@ -236,6 +241,13 @@ export class HUD {
     this.combo.classList.remove('pop');
     void this.combo.offsetWidth;
     this.combo.classList.add('pop');
+  }
+
+  /** 受伤：头像面板抖动 */
+  hurtShake(big) {
+    this.heroPanel.classList.remove('hurt', 'hurt-big');
+    void this.heroPanel.offsetWidth;
+    this.heroPanel.classList.add(big ? 'hurt-big' : 'hurt');
   }
 
   flash(color = 'rgba(255,40,40,0.45)') {

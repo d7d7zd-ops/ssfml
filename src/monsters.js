@@ -4,7 +4,7 @@ import { toon, basic, part, bake, shadowBlob, radialTexture } from './toon.js';
 
 export const HERO_Z = 6.6;
 export const DEF_LINE = 5.0; // 防线：魔怪越过即对剑客造成伤害
-export const SPAWN_Z = -34;
+export const SPAWN_Z = -27;
 export const LANE = 4.4;
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -125,9 +125,10 @@ function buildBoss() {
 }
 
 export const DEFS = {
-  imp: { name: '小妖', hp: 70, speed: 2.2, wn: 1, dmg: 4, radius: 0.65, build: buildImp, height: 1.5, scale: 1.3 },
-  wisp: { name: '幽魂', hp: 110, speed: 1.6, wn: 2, dmg: 6, radius: 0.65, build: buildWisp, height: 2.2, ranged: true, scale: 1.3 },
-  brute: { name: '山魈', hp: 340, speed: 1.0, wn: 3, dmg: 12, radius: 1.05, build: buildBrute, height: 2.4, scale: 1.35 },
+  // atkCd：贴身后每次攻击间隔；dmg：每次攻击伤害（威能越高越痛）
+  imp: { name: '小妖', hp: 115, speed: 2.8, wn: 1, dmg: 2, atkCd: 1.6, radius: 0.65, build: buildImp, height: 1.5, scale: 1.3 },
+  wisp: { name: '幽魂', hp: 150, speed: 2.1, wn: 2, dmg: 5, radius: 0.65, build: buildWisp, height: 2.2, ranged: true, scale: 1.3 },
+  brute: { name: '山魈', hp: 440, speed: 1.4, wn: 3, dmg: 8, atkCd: 2.4, radius: 1.05, build: buildBrute, height: 2.4, scale: 1.35 },
   boss: { name: '镇山魔君', hp: 6000, speed: 3, wn: 10, dmg: 25, radius: 2.4, build: buildBoss, height: 6.4, scale: 1.4 },
 };
 
@@ -155,6 +156,27 @@ function badgeTexture(n) {
 }
 
 const modelCache = {};
+
+// 红色叹号（敌人蓄势出手的预警）
+let _alertMat = null;
+function alertMat() {
+  if (_alertMat) return _alertMat;
+  const c = document.createElement('canvas');
+  c.width = c.height = 96;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ff2a2a';
+  g.strokeStyle = '#fff2c0';
+  g.lineWidth = 8;
+  g.beginPath(); g.arc(48, 48, 38, 0, Math.PI * 2); g.fill(); g.stroke();
+  g.fillStyle = '#fff';
+  g.font = 'bold 60px sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('!', 48, 52);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  _alertMat = new THREE.SpriteMaterial({ map: t, depthTest: false });
+  return _alertMat;
+}
 
 // 妖云坐骑（御剑飞行场景下魔怪踏云而来）
 let mountProto = null;
@@ -234,6 +256,13 @@ export class Monster {
       this.root.add(sp);
     }
 
+    // 近战：到达防线后原地缠斗，蓄势→出手→冷却
+    this.engageZ = DEF_LINE - rnd(0, 1.4) * (d.radius > 0.9 ? 1.3 : 1);
+    this.atkPhase = null;
+    this.atkT = 0;
+    this.lungeT = 0;
+    this.dashT = 0;
+    this.dashed = false;
     // 远程怪：停在中场放妖弹
     if (d.ranged) {
       this.stopZ = rnd(-6, -1.5);
@@ -436,12 +465,29 @@ export class MonsterManager {
       else {
         // 行进
         let vz = m.speed;
-        if (m.def.ranged && p.z >= m.stopZ) {
+        // 小妖靠近后猛扑
+        if (m.type === 'imp' && !m.dashed && p.z > -13) {
+          m.dashed = true;
+          m.dashT = 0.7;
+          this.fx.puff(_v.set(p.x, 0.2, p.z), 4, { color: 0x9a8aa0, size: 0.9 });
+        }
+        if (m.dashT > 0) { m.dashT -= dt; vz *= 3.2; }
+        if (m.charging) vz *= 1.6;
+        const ranged = m.def.ranged && !m.charging;
+        if (!ranged && p.z >= m.engageZ) {
+          vz = 0;
+          p.z = m.engageZ;
+          this.updateMelee(m, dt, hero);
+        }
+        if (ranged && p.z >= m.stopZ) {
           vz = 0;
           m.shotT -= dt;
           if (m.shotT <= 0) {
-            m.shotT = rnd(2.8, 3.6);
-            this.fireShot(m.center(_v).setY(1.2), heroChest, 4.5, m.dmg, false);
+            m.shotT = rnd(3.8, 4.8);
+            this.fireShot(m.center(_v).setY(1.2), heroChest, 3.6, m.dmg, false);
+            // 放完 3 发妖弹后不再远程，直接冲上来近身
+            m.fired = (m.fired || 0) + 1;
+            if (m.fired >= 3) m.charging = true;
             this.fx.spark(_v, 8, { color: 0x80ffe0, speed: 3, size: 0.35 });
           }
         }
@@ -475,12 +521,15 @@ export class MonsterManager {
         m.slowT = Math.max(0, m.slowT - dt);
         m.drunkT = Math.max(0, m.drunkT - dt);
         m.root.rotation.y = Math.atan2(hero.root.position.x - p.x, hero.root.position.z - p.z) * 0.6;
-        // 触及防线
-        if (p.z >= DEF_LINE) {
-          this.emit('breach', m);
-          this.fx.spark(m.center(_v), 18, { color: 0xff6060, speed: 6, size: 0.5 });
-          this.kill(m, true);
-          m.dieT = 0.2;
+        // 出手前冲
+        if (m.lungeT > 0) {
+          m.lungeT -= dt;
+          const k = Math.sin((1 - m.lungeT / 0.22) * Math.PI);
+          m.anim.position.z = k * 0.7;
+          m.anim.rotation.x = k * 0.5;
+        } else if (m.atkPhase !== 'windup') {
+          m.anim.position.z *= 0.8;
+          m.anim.rotation.x *= 0.8;
         }
       }
       // 受击闪白
@@ -536,6 +585,47 @@ export class MonsterManager {
       }
       if (s.dead) { this.scene.remove(s.mesh); this.shots.splice(i, 1); }
     }
+  }
+
+  /** 贴身缠斗：蓄势（头顶红色叹号）→ 扑击剑客 → 冷却 */
+  updateMelee(m, dt, hero) {
+    const p = m.root.position;
+    // 向剑客收拢，但保持左右错开
+    const tx = THREE.MathUtils.clamp(p.x, -3.6, 3.6);
+    p.x += (tx - p.x) * Math.min(1, dt * 2);
+    if (!m.atkPhase) {
+      m.atkPhase = 'wait';
+      m.atkT = rnd(0.2, 0.7);
+    }
+    m.atkT -= dt * (m.slowT > 0 ? 0.5 : 1); // 醉酒减速时出手也变慢
+    if (m.atkPhase === 'wait' && m.atkT <= 0) {
+      m.atkPhase = 'windup';
+      m.atkT = m.type === 'brute' ? 0.7 : 0.45;
+      this.showAlert(m, true);
+      this.emit('windup', m);
+    } else if (m.atkPhase === 'windup') {
+      const k = 1 - Math.max(0, m.atkT) / (m.type === 'brute' ? 0.7 : 0.45);
+      m.anim.rotation.x = -0.45 * k; // 后仰蓄力
+      m.anim.position.z = -0.25 * k;
+      if (m.alert) m.alert.scale.setScalar(0.7 + Math.sin(m.t * 30) * 0.08 + k * 0.25);
+      if (m.atkT <= 0) {
+        m.atkPhase = 'wait';
+        m.atkT = (m.def.atkCd || 1.8) * rnd(0.85, 1.15);
+        m.lungeT = 0.22;
+        this.showAlert(m, false);
+        this.emit('melee', m);
+      }
+    }
+  }
+
+  showAlert(m, on) {
+    if (on && !m.alert) {
+      m.alert = new THREE.Sprite(alertMat());
+      m.alert.position.set(0, m.def.height + 0.9, 0);
+      m.alert.renderOrder = 23;
+      m.root.add(m.alert);
+    }
+    if (m.alert) m.alert.visible = on;
   }
 
   updateBoss(m, dt, hero, heroChest) {

@@ -271,3 +271,28 @@ html, body {
 .row.col { flex-direction: column; align-items: stretch; gap: 6px; }
 .row.col .seg { justify-content: stretch; }
 .row.col .scene-btn { flex: 1; }
+
+/* ---------- 受伤反馈 ---------- */
+.bar .ghost {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 100%; border-radius: 7px;
+  background: #fff3b0; transition: width 0.5s ease-in 0.35s;
+}
+.hp i { transition: width 0.08s; }
+#lowhp {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 50%, rgba(220, 0, 0, 0.55) 100%);
+  transition: opacity 0.4s;
+}
+#lowhp.on { animation: lowpulse 1s ease-in-out infinite; }
+@keyframes lowpulse { 0%, 100% { opacity: 0.35; } 15% { opacity: 1; } 30% { opacity: 0.5; } 45% { opacity: 0.9; } }
+#hero-panel.hurt { animation: hpshake 0.3s; }
+#hero-panel.hurt-big { animation: hpshake 0.5s; }
+#hero-panel.hurt .portrait, #hero-panel.hurt-big .portrait { filter: sepia(1) saturate(6) hue-rotate(-50deg); }
+@keyframes hpshake {
+  0%, 100% { transform: translate(0, 0); } 20% { transform: translate(-5px, 2px); } 40% { transform: translate(5px, -2px); }
+  60% { transform: translate(-3px, 1px); } 80% { transform: translate(2px, 0); }
+}
+.dmg.hurt { font-size: 30px; color: #ff3030; -webkit-text-stroke: 2.5px #fff0d0; font-style: normal; }
+.dmg.hurt.heavy { font-size: 42px; }
+#flash.on { animation: flash 0.55s ease-out; }
+.dmg.heal { color: #9dff8a; -webkit-text-stroke: 2px #1a4a10; font-size: 26px; font-style: normal; }

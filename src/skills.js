@@ -4,9 +4,9 @@ import { radialTexture, bake } from './toon.js';
 import { makeSword, makeGourd } from './hero.js';
 
 export const SKILLS = [
-  { id: 'lightning', name: '闪电术', short: '雷', color: '#6fc8ff', cd: 0.45, desc: '天雷瞬落，连锁弹射' },
-  { id: 'fireball', name: '火球术', short: '火', color: '#ff8a3a', cd: 1.1, desc: '烈焰爆裂，范围伤害' },
-  { id: 'sword', name: '飞剑术', short: '剑', color: '#8ff0e0', cd: 0.8, desc: '三剑齐发，贯穿一线' },
+  { id: 'lightning', name: '闪电术', short: '雷', color: '#6fc8ff', cd: 0.6, desc: '天雷瞬落，连锁弹射' },
+  { id: 'fireball', name: '火球术', short: '火', color: '#ff8a3a', cd: 1.3, desc: '烈焰爆裂，范围伤害' },
+  { id: 'sword', name: '飞剑术', short: '剑', color: '#8ff0e0', cd: 0.95, desc: '三剑齐发，贯穿一线' },
   // 男剑客专属
   { id: 'gourd', name: '醉仙壶', short: '酒', color: '#ffb44a', cd: 6, desc: '掷壶成池，醉倒群妖，遇火即燃', hero: 'male' },
 ];
@@ -82,22 +82,22 @@ export class SkillSystem {
     this.fx.shake(0.18);
     M.breakShots(hitPos, 1.4);
     this.igniteAt(hitPos, 0.8);
-    const dmg = 75 * this.mul;
+    const dmg = 60 * this.mul;
     for (const m of M.inRadius(hitPos, 1.0)) if (m !== first) M.damage(m, dmg * 0.5, { kind: 'thunder' });
     if (!first) return;
     M.damage(first, dmg, { kind: 'thunder' });
     // 连锁
     const hit = new Set([first]);
     let from = first;
-    for (let k = 0; k < 3; k++) {
-      const nx = M.nearest(from.root.position, 5.5, hit);
+    for (let k = 0; k < 2; k++) {
+      const nx = M.nearest(from.root.position, 5, hit);
       if (!nx) break;
       hit.add(nx);
       const a = from.center(new THREE.Vector3());
       const b = nx.center(new THREE.Vector3());
       this.bolt(a, b, 0.08, 1, 0.07 * (k + 1));
       setTimeout(() => {
-        M.damage(nx, dmg * (0.7 - k * 0.1), { kind: 'thunder' });
+        M.damage(nx, dmg * (0.6 - k * 0.15), { kind: 'thunder' });
         this.fx.spark(b, 10, { color: 0xbfe8ff, speed: 5, size: 0.35 });
       }, 70 * (k + 1));
       from = nx;
@@ -170,9 +170,9 @@ export class SkillSystem {
     for (const m of M.inRadius(p, R)) {
       const k = _v.subVectors(m.root.position, p).setY(0);
       const d = k.length();
-      k.normalize().multiplyScalar(7 * (1 - Math.min(1, d / (R + 1))));
-      k.z -= 2.5;
-      M.damage(m, 95 * this.mul * (d < 1.2 ? 1.2 : 1), { kind: 'fire', knock: k });
+      k.normalize().multiplyScalar(4 * (1 - Math.min(1, d / (R + 1))));
+      k.z -= 1.2;
+      M.damage(m, 90 * this.mul * (d < 1.2 ? 1.2 : 1), { kind: 'fire', knock: k });
     }
   }
 
@@ -350,6 +350,7 @@ export class SkillSystem {
           a.g.rotation.x -= dt * 10;
           if (k >= 1) { done = true; this.hero.setGourdInHand(true); }
         }
+      } else if (a.kind === 'fireball') {
         const k = Math.min(1, a.t / a.life);
         a.g.position.lerpVectors(a.from, a.to, k);
         a.g.position.y += Math.sin(Math.PI * k) * a.arc;
@@ -378,7 +379,7 @@ export class SkillSystem {
             const r = m.radius + 0.45;
             if (dx * dx + dz * dz < r * r) {
               a.hit.add(m);
-              M.damage(m, 52 * this.mul, { kind: 'sword', knock: _v2.copy(a.dir).multiplyScalar(2) });
+              M.damage(m, 46 * this.mul, { kind: 'sword', knock: _v2.copy(a.dir).multiplyScalar(2) });
               this.fx.spark(m.center(_v), 10, { color: 0xbff8ff, speed: 6, size: 0.35 });
             }
           }

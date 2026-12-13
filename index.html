@@ -14,6 +14,7 @@
   <div id="app">
     <canvas id="game"></canvas>
     <div id="vignette"></div>
+    <div id="lowhp"></div>
     <div id="flash"></div>
     <div id="dmg-layer"></div>
 
@@ -30,7 +31,7 @@
         <div class="portrait"><span>剑</span></div>
         <div class="info">
           <div class="name">剑仙 · 凌云</div>
-          <div class="bar hp"><i></i><em id="hp-text">120/120</em></div>
+          <div class="bar hp"><b class="ghost"></b><i></i><em id="hp-text">120/120</em></div>
         </div>
       </div>
       <div id="kills" class="panel">斩妖 <b id="kill-no">0</b></div>
@@ -64,7 +65,7 @@
           <span style="color:#1f9a8a">🗡飞剑术</span> 贯穿一线
         </div>
         <div class="tip">男剑客专属 <b style="color:#c06a10">醉仙壶</b>：掷壶成酒池，减速并醉倒魔怪（受伤+30%），再用闪电或火球点燃！</div>
-        <div class="tip">魔怪越过防线会伤及剑客；<b>威能</b>越高的魔怪伤害越大，优先斩之！</div>
+        <div class="tip">魔怪贴身后会连续攻击剑客，头顶出现<b>红色叹号</b>即将出手；<b>威能</b>越高伤害越大，优先斩之！</div>
       </div>
       <div id="hero-select"></div>
       <div class="scene-row"><span>场景</span><div class="seg scene-select"></div></div>
@@ -87,6 +88,9 @@
           <div class="seg" id="seg-hand"><button data-v="left">左手</button><button data-v="right">右手</button></div>
         </div>
         <div class="row col"><span>场景</span><div class="seg scene-select"></div></div>
+        <div class="row"><span>音效</span>
+          <div class="seg" id="seg-sound"><button data-v="on">开</button><button data-v="off">关</button></div>
+        </div>
         <div class="row"><span>施法模式</span>
           <div class="seg" id="seg-mode"><button data-v="manual" class="on">手动</button><button data-v="auto" disabled>自动<small>后续开放</small></button></div>
         </div>

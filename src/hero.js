@@ -520,7 +520,12 @@ export class Hero {
     this.targetYaw = THREE.MathUtils.clamp(this.targetYaw, -1.2, 1.2);
   }
 
-  hit() { this.hitT = 0.25; }
+  /** 受击：闪红 + 后仰 + 被击退再弹回；k 为力度（0.5~2） */
+  hit(k = 1) {
+    this.hitT = 0.3;
+    this.recoilT = 0.45;
+    this.recoilK = Math.min(2, k);
+  }
 
   /** 男剑客：闲时举葫芦喝一口 */
   updateDrink(dt, castK) {
@@ -593,9 +598,21 @@ export class Hero {
     });
     this.haloRing.material.opacity = 0.45 + Math.sin(t * 3) * 0.15;
 
+    // 受击后仰与击退
+    if (this.recoilT > 0) {
+      this.recoilT -= dt;
+      const u = 1 - Math.max(0, this.recoilT) / 0.45;
+      const e = Math.sin(u * Math.PI) * (1 - u * 0.5) * this.recoilK; // 先猛退后回弹
+      this.bob.rotation.x += 0.35 * e;
+      this.bob.position.z = 0.55 * e;
+      this.figure.position.x = Math.sin(u * 70) * 0.06 * (1 - u) * this.recoilK;
+    } else {
+      this.bob.position.z = 0;
+      this.figure.position.x = 0;
+    }
     // 受击闪红
     if (this.hitT > 0) this.hitT -= dt;
-    const h = Math.max(0, this.hitT) / 0.25;
+    const h = Math.max(0, this.hitT) / 0.3;
     for (const m of this.mats) {
       if (h > 0) { m.emissive.setRGB(1, 0.15, 0.1); m.emissiveIntensity = h * 0.8; }
       else { m.emissive.copy(m.userData.baseEmissive); m.emissiveIntensity = m.userData.baseEI; }

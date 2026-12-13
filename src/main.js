@@ -7,12 +7,13 @@ import { ringTexture } from './toon.js';
 import { MonsterManager, HERO_Z, DEF_LINE, SPAWN_Z, LANE } from './monsters.js';
 import { SkillSystem } from './skills.js';
 import { SkillWheel, HUD } from './ui.js';
+import { initAudio, play as sfx, setSound } from './sfx.js';
 
 const WAVES = [
-  { name: '山门妖踪', sub: '小妖出没，试剑一番', dur: 18, rate: 1.05, mix: { imp: 1 } },
-  { name: '幽魂夜行', sub: '幽魂会远程放妖弹，点击可击碎', dur: 22, rate: 1.0, mix: { imp: 0.65, wisp: 0.35 } },
-  { name: '山魈拦路', sub: '山魈威能高，优先斩杀', dur: 24, rate: 1.05, mix: { imp: 0.55, wisp: 0.2, brute: 0.25 } },
-  { name: '群魔乱舞', sub: '妖气冲天，稳住心神', dur: 24, rate: 0.62, mix: { imp: 0.5, wisp: 0.25, brute: 0.25 } },
+  { name: '山门妖踪', sub: '小妖近身会连续抓挠，见红色叹号速斩', dur: 18, rate: 0.82, pack: 0.15, mix: { imp: 1 } },
+  { name: '幽魂夜行', sub: '幽魂会远程放妖弹，点击可击碎', dur: 22, rate: 0.74, pack: 0.2, mix: { imp: 0.65, wisp: 0.35 } },
+  { name: '山魈拦路', sub: '山魈威能高、出手重，优先斩杀', dur: 24, rate: 0.9, pack: 0.2, mix: { imp: 0.58, wisp: 0.22, brute: 0.2 } },
+  { name: '群魔乱舞', sub: '妖气冲天，稳住心神', dur: 24, rate: 0.82, pack: 0.22, mix: { imp: 0.55, wisp: 0.25, brute: 0.2 } },
   { name: '镇山魔君', sub: '魔君蓄力时集火打断！', boss: true },
 ];
 const HERO_MAX_HP = 120;
@@ -218,25 +219,67 @@ document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play') openSettings(); });
 
 // ---------------- 事件 ----------------
-function hurt(dmg, src) {
+/**
+ * 剑客受伤：顿帧、后仰击退、爪痕、闪红、面板抖动、残影血条、音效、震动
+ * @param {number} dmg
+ * @param {THREE.Vector3} [from] 攻击来源（用于爪痕位置）
+ */
+function hurt(dmg, from) {
   if (G.state !== 'play') return;
+  const big = dmg >= 9;
   G.hp -= dmg;
-  hero.hit();
-  fx.shake(dmg > 15 ? 0.7 : 0.3);
-  fx.number(hero.getChestPos(new THREE.Vector3()).setY(3), '-' + dmg, 'hurt');
-  hud.flash();
+  G.hitStop = big ? 0.12 : 0.06; // 顿帧
+  hero.hit(big ? 1.6 : 0.8);
+  const chest = hero.getChestPos(new THREE.Vector3());
+  const at = from ? chest.clone().lerp(from, 0.25).setY(chest.y) : chest;
+  fx.slash(at, { color: big ? 0xff2020 : 0xff5040, n: big ? 4 : 3, size: big ? 2.2 : 1.5 });
+  fx.spark(at, big ? 24 : 12, { color: 0xff4a3a, speed: big ? 8 : 5, size: 0.4, up: 1, gravity: 6 });
+  fx.shake(big ? 0.85 : 0.45);
+  fx.number(chest.clone().setY(3.2), '-' + dmg, big ? 'hurt heavy' : 'hurt');
+  hud.flash(big ? 'rgba(255,0,0,0.75)' : 'rgba(255,30,30,0.5)');
+  hud.hurtShake(big);
   hud.setHP(G.hp, HERO_MAX_HP);
-  navigator.vibrate?.(dmg > 15 ? 80 : 25);
-  if (G.hp <= 0) gameOver(false);
+  barrier.material.color.set(0xff4040);
+  G.barrierT = 0.3;
+  sfx(big ? 'hurtBig' : 'hurt');
+  navigator.vibrate?.(big ? [40, 30, 60] : 30);
+  if (G.hp <= 0) { gameOver(false); return; }
+  // 剑气反震：3 秒内被打 4 下，自动震开身边魔怪（冷却 10 秒）
+  G.recentHits = (G.recentHits || []).filter((t) => G.time - t < 3);
+  G.recentHits.push(G.time);
+  if (G.recentHits.length >= 4 && G.time >= (G.repelReady || 0)) {
+    G.recentHits = [];
+    G.repelReady = G.time + 10;
+    setTimeout(repel, 150);
+  }
 }
 
-monsters.on('breach', (m) => hurt(m.dmg));
+function repel() {
+  if (G.state !== 'play') return;
+  const c = new THREE.Vector3(0, 0.3, HERO_Z);
+  fx.ring(c, { color: 0x9fe8ff, from: 1, to: 16, life: 0.5 });
+  fx.ring(c, { color: 0xffffff, from: 0.5, to: 10, life: 0.35 });
+  fx.spark(c.clone().setY(1.5), 60, { color: 0xbff4ff, speed: 14, size: 0.6, up: 1, drag: 3 });
+  fx.flash(c, 0xbfe8ff, 120, 0.3);
+  fx.shake(0.7);
+  fx.number(c.clone().setY(4), '剑气反震', 'warn big');
+  sfx('hurtBig');
+  for (const m of monsters.inRadius(c, 6)) {
+    if (m.type === 'boss') continue;
+    monsters.damage(m, 60, { kind: 'sword', knock: new THREE.Vector3((m.root.position.x) * 0.8, 0, -9) });
+    m.atkPhase = null;
+    monsters.showAlert(m, false);
+  }
+}
+
+monsters.on('melee', (m) => hurt(m.dmg, m.root.position));
+monsters.on('windup', () => sfx('warn'));
 monsters.on('shotHit', (s) => {
   if (s.big) {
     fx.spark(s.pos, 60, { color: 0xc060ff, speed: 10, size: 0.7 });
     fx.ring(new THREE.Vector3(0, 0, HERO_Z), { color: 0xb040ff, from: 1, to: 8, life: 0.5 });
   } else fx.spark(s.pos, 14, { color: 0xe080ff, speed: 5, size: 0.4 });
-  hurt(s.dmg);
+  hurt(s.dmg, s.pos);
 });
 monsters.on('kill', (m) => {
   if (m.type === 'boss') { victory(); return; }
@@ -274,6 +317,7 @@ function startWave(i) {
   G.waveT = 0;
   G.spawnT = 1.2;
   G.waveDone = false;
+  G.raided = !!WAVES[i].boss;
   G.clearT = 0;
   const w = WAVES[i];
   hud.setWave(i + 1, WAVES.length, w.boss ? '首领：' + w.name : w.name);
@@ -298,16 +342,38 @@ function updateWaves(dt) {
   const w = WAVES[G.wave];
   G.waveT += dt;
   if (w.boss) return;
+  // 波次中段：妖群突袭——一圈小妖在近处现身齐扑，保证每波都有贴身压力
+  if (!G.raided && G.waveT > w.dur * 0.55) {
+    G.raided = true;
+    const n = 5 + Math.round(G.wave * 1.5);
+    hud.showBanner('妖群突袭', '近身的小妖会连续抓挠，用火球清场！', 1500);
+    for (let j = 0; j < n; j++) {
+      const a = (j / (n - 1) - 0.5) * 2.2;
+      monsters.spawn('imp', Math.sin(a) * LANE, -13 - Math.cos(a) * 3, { hpMul: 1 + G.wave * 0.1 });
+    }
+  }
   if (G.waveT < w.dur) {
     G.progress = (WAVES.slice(0, G.wave).reduce((s, x) => s + (x.dur || 0), 0) + G.waveT) / PROG_TOTAL;
     G.spawnT -= dt;
+    // 同屏上限：保证手机帧率，也避免堆怪到无法挽回
+    if (G.spawnT <= 0 && monsters.list.filter((m) => !m.dead).length >= 30) G.spawnT = 0.3;
     if (G.spawnT <= 0) {
       // 后半程刷怪加快
       const k = G.waveT / w.dur;
       G.spawnT = w.rate * (1.15 - k * 0.35) * (0.7 + Math.random() * 0.6);
-      const n = Math.random() < 0.18 + G.wave * 0.08 ? 2 : 1;
-      for (let j = 0; j < n; j++) {
-        monsters.spawn(pickType(w.mix), (Math.random() * 2 - 1) * LANE, SPAWN_Z + Math.random() * 4);
+      const mods = { hpMul: 1 + G.wave * 0.1 };
+      if (Math.random() < (w.pack || 0)) {
+        // 妖群：一排小妖同时扑来，逼玩家用范围法术
+        const n = 3 + Math.floor(Math.random() * 3);
+        const cx = (Math.random() * 2 - 1) * (LANE - 2);
+        for (let j = 0; j < n; j++) {
+          monsters.spawn('imp', THREE.MathUtils.clamp(cx + (j - (n - 1) / 2) * 1.3, -LANE, LANE), SPAWN_Z + Math.abs(j - (n - 1) / 2) * 0.8, mods);
+        }
+      } else {
+        const n = Math.random() < 0.2 + G.wave * 0.1 ? 2 : 1;
+        for (let j = 0; j < n; j++) {
+          monsters.spawn(pickType(w.mix), (Math.random() * 2 - 1) * LANE, SPAWN_Z + Math.random() * 4, mods);
+        }
       }
     }
   } else {
@@ -316,7 +382,13 @@ function updateWaves(dt) {
     const alive = monsters.list.filter((m) => !m.dead).length;
     if (alive === 0 || G.clearT > 6) {
       if (G.wave + 1 < WAVES.length) {
-        if (alive === 0) { G.hp = Math.min(HERO_MAX_HP, G.hp + 10); hud.setHP(G.hp, HERO_MAX_HP); }
+        // 波次间回气：清场多回一些
+        const heal = alive === 0 ? 25 : 15;
+        if (G.hp < HERO_MAX_HP) {
+          G.hp = Math.min(HERO_MAX_HP, G.hp + heal);
+          hud.setHP(G.hp, HERO_MAX_HP);
+          fx.number(hero.getChestPos(new THREE.Vector3()).setY(3.2), '+' + heal, 'heal');
+        }
         startWave(G.wave + 1);
       }
     }
@@ -328,7 +400,7 @@ function startGame() {
   monsters.clear();
   skills.clear();
   fx.clear();
-  Object.assign(G, { state: 'play', paused: false, hp: HERO_MAX_HP, kills: 0, combo: 0, time: 0, timeScale: 1, slowT: 0, progress: 0 });
+  Object.assign(G, { state: 'play', paused: false, hitStop: 0, heartT: 0, recentHits: [], repelReady: 0, hp: HERO_MAX_HP, kills: 0, combo: 0, time: 0, timeScale: 1, slowT: 0, progress: 0 });
   hud.setHP(G.hp, HERO_MAX_HP);
   hud.setKills(0);
   hud.showBoss(false);
@@ -387,8 +459,18 @@ let savedHand = 'left';
 try { savedHand = localStorage.getItem('ssfml.hand') || 'left'; } catch { /* 忽略 */ }
 applyHand(savedHand);
 
-document.getElementById('btn-start').addEventListener('click', startGame);
-document.getElementById('btn-retry').addEventListener('click', startGame);
+document.getElementById('btn-start').addEventListener('click', () => { initAudio(); startGame(); });
+document.getElementById('btn-retry').addEventListener('click', () => { initAudio(); startGame(); });
+
+function applySound(v) {
+  setSound(v === 'on');
+  document.querySelectorAll('#seg-sound button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+  try { localStorage.setItem('ssfml.sound', v); } catch { /* 忽略 */ }
+}
+document.querySelectorAll('#seg-sound button').forEach((b) => b.addEventListener('click', () => { initAudio(); applySound(b.dataset.v); }));
+let savedSound = 'on';
+try { savedSound = localStorage.getItem('ssfml.sound') || 'on'; } catch { /* 忽略 */ }
+applySound(savedSound);
 
 // ---------------- 主循环 ----------------
 const VIEW = params.get('view');
@@ -400,6 +482,15 @@ function frame() {
   let dt = Math.min(clock.getDelta(), 0.05);
   if (G.paused) dt = 0;
   if (G.slowT > 0) { G.slowT -= dt; dt *= 0.3; }
+  if (G.hitStop > 0) { G.hitStop -= dt; dt *= 0.08; } // 受击顿帧
+  if (G.state === 'play' && !G.paused && G.hp < HERO_MAX_HP * 0.35) {
+    G.heartT = (G.heartT || 0) - dt;
+    if (G.heartT <= 0) { G.heartT = 1; sfx('heart'); }
+  }
+  if (G.barrierT > 0) {
+    G.barrierT -= dt;
+    if (G.barrierT <= 0) barrier.material.color.set(0x8fe0ff);
+  }
   elapsed += dt;
   G.dt = dt;
 

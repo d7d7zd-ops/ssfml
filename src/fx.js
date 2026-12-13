@@ -104,6 +104,7 @@ export class FX {
     this.nums = [];
     this.numPool = [];
     this.scroll = 0;
+    this.slashes = [];
   }
 
   setScale(px) {
@@ -161,6 +162,26 @@ export class FX {
 
   shake(a) { this.shakeAmt = Math.max(this.shakeAmt, a); }
 
+  /** 爪痕：几道斜向红光划过，表示剑客被抓伤 */
+  slash(p, { color = 0xff3a3a, n = 3, size = 1.6 } = {}) {
+    const base = (Math.random() - 0.5) * 0.6 + 0.8;
+    for (let i = 0; i < n; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: slashTex(), color, transparent: true, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false,
+      }));
+      sp.material.rotation = base;
+      sp.position.copy(p);
+      // 沿垂直于划痕的方向错开
+      const off = (i - (n - 1) / 2) * 0.28 * size;
+      sp.position.x += Math.cos(base) * off * 0.0 + Math.sin(base) * off;
+      sp.position.y += Math.cos(base) * off;
+      sp.renderOrder = 30;
+      sp.scale.set(size * 1.6, size * 0.22, 1);
+      this.scene.add(sp);
+      this.slashes.push({ sp, t: -i * 0.03, life: 0.28, size });
+    }
+  }
+
   number(p, text, cls = '') {
     let el = this.numPool.pop();
     if (!el) { el = document.createElement('div'); this.layer.appendChild(el); }
@@ -196,6 +217,16 @@ export class FX {
     const s = this.shakeAmt * this.shakeAmt;
     this.shakeOffset.set((Math.random() - 0.5) * s, (Math.random() - 0.5) * s, (Math.random() - 0.5) * s * 0.5);
 
+    // 爪痕
+    for (let i = this.slashes.length - 1; i >= 0; i--) {
+      const sl = this.slashes[i];
+      sl.t += dt;
+      if (sl.t >= sl.life) { this.scene.remove(sl.sp); sl.sp.material.dispose(); this.slashes.splice(i, 1); continue; }
+      const k = Math.max(0, sl.t) / sl.life;
+      sl.sp.visible = sl.t >= 0;
+      sl.sp.scale.set(sl.size * 1.6 * Math.min(1, k * 5), sl.size * 0.22 * (1 - k * 0.5), 1);
+      sl.sp.material.opacity = 1 - k * k;
+    }
     // 伤害数字
     const w = this.layer.clientWidth, h = this.layer.clientHeight;
     for (let i = this.nums.length - 1; i >= 0; i--) {
@@ -222,7 +253,27 @@ export class FX {
     for (const d of this.decals) { this.scene.remove(d.m); d.m.material.dispose(); }
     this.decals.length = 0;
     for (const n of this.nums) { n.el.style.display = 'none'; this.numPool.push(n.el); }
+    for (const sl of this.slashes) this.scene.remove(sl.sp);
+    this.slashes.length = 0;
     this.nums.length = 0;
   }
 }
 const _plane = new THREE.PlaneGeometry(1, 1);
+
+let _slash;
+function slashTex() {
+  if (_slash) return _slash;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 32;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 128, 0);
+  grd.addColorStop(0, 'rgba(255,255,255,0)');
+  grd.addColorStop(0.35, 'rgba(255,255,255,1)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.beginPath();
+  g.moveTo(0, 16); g.quadraticCurveTo(64, 2, 128, 16); g.quadraticCurveTo(64, 30, 0, 16);
+  g.fill();
+  _slash = new THREE.CanvasTexture(c);
+  return _slash;
+}
