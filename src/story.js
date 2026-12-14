@@ -484,23 +484,6 @@ export const CHAPTERS = [
   },
 ];
 
-/** 自由试炼：沿用早期的五波 + 镇山魔君 */
-export const TRIAL = {
-  no: 0, name: '自由试炼', color: '#a070e0', trial: true,
-  summary: '不涉剧情的五波试炼，可任选场景。',
-  steps: [
-    { t: 'title', text: '山门妖踪', sub: '小妖近身会连续抓挠，见红色叹号速斩' },
-    W(18, 0.82, { mudimp: 1 }),
-    { t: 'title', text: '幽魂夜行', sub: '幽魂会远程放妖弹，点击可击碎' },
-    W(22, 0.74, { mudimp: 0.65, yaofire: 0.35 }),
-    { t: 'title', text: '山魈拦路', sub: '重甲魔怪威能高，优先斩杀' },
-    W(24, 0.9, { mudimp: 0.58, yaofire: 0.22, woodpuppet: 0.2 }),
-    { t: 'title', text: '群魔乱舞', sub: '妖气冲天，稳住心神' },
-    W(24, 0.82, { mudimp: 0.55, yaofire: 0.25, woodpuppet: 0.2 }),
-    { t: 'boss', id: 'zhenshan' },
-  ],
-};
-
 /**
  * 把一章拆成若干小节（以 title 为界），供地图模式逐节游玩。
  * 每节开头补上“前情”：当时所在场景、已在队的协同 NPC。

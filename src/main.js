@@ -1,4 +1,4 @@
-// 蜀山封魔录 · 主循环：九章主线 + 自由试炼
+// 蜀山封魔录 · 主循环：九章主线 + 终局幻境
 import * as THREE from 'three';
 import { World, THEMES } from './world.js';
 import { Hero, HEROES } from './hero.js';
@@ -12,7 +12,10 @@ import { skillIcon } from './icons.js';
 import { LEVEL_NAMES, ELEMENTS } from './skilldefs.js';
 import { SkillWheel, HUD } from './ui.js';
 import { initAudio, play as sfx, setSound } from './sfx.js';
-import { CHAPTERS, TRIAL, SPEAKERS, sectionsOf } from './story.js';
+import { CHAPTERS, SPEAKERS, sectionsOf } from './story.js';
+import { Inventory } from './items.js';
+import { riftFx, riftChapter, riftLoot, storyDrop, rollMap, mapName, rarityOf } from './rift.js';
+import { BagView, endgameArt } from './endgame.js';
 import { WorldMap } from './mapview.js';
 import { Talents } from './talents.js';
 import { TalentPage } from './talentpage.js';
@@ -40,7 +43,11 @@ const clearedCount = () => progress.cleared.length;
 const talents = new Talents();
 let heroStyle = 'female';
 const TS = () => talents.stats(heroStyle);
-const maxHp = () => { const t = TS(); return Math.round((120 + 10 * clearedCount() + (t.hp || 0)) * (1 + (t.hpPct || 0))); };
+const inv = new Inventory();
+/** 当前幻境词缀效果（不在幻境中则全为 0） */
+const RX = () => riftFx(G.chapter?.rift);
+const maxHp = (rx = RX()) => { const t = TS(); return Math.round((120 + 10 * clearedCount() + (t.hp || 0)) * (1 + (t.hpPct || 0)) * (1 + rx.maxHp)); };
+const endgameOpen = () => progress.unlockAll || progress.cleared.includes(9);
 const unlocked = (no) => progress.unlockAll || no === 1 || progress.cleared.includes(no - 1);
 
 const app = document.getElementById('app');
@@ -56,11 +63,7 @@ camera.position.copy(CAM_POS);
 camera.lookAt(CAM_LOOK);
 
 const params = new URLSearchParams(location.search);
-let trialTheme = 'clouds';
-try { trialTheme = localStorage.getItem('ssfml.scene') || 'clouds'; } catch { /* 忽略 */ }
-if (params.get('scene')) trialTheme = params.get('scene');
-if (!THEMES[trialTheme]) trialTheme = 'clouds';
-let theme = trialTheme;
+let theme = THEMES[params.get('scene')] ? params.get('scene') : 'clouds';
 let world = new World(scene, theme);
 try { heroStyle = localStorage.getItem('ssfml.hero') || 'female'; } catch { /* 忽略 */ }
 if (params.get('hero')) heroStyle = params.get('hero');
@@ -93,6 +96,7 @@ const G = {
 
 /** 回春、汲取、灵狐疗伤等回复气血 */
 function heal(n) {
+  n = Math.round(n * (1 + RX().heal)); // 灵枯词缀
   if (G.state !== 'play' || n <= 0 || G.hp >= G.maxHp) return;
   G.hp = Math.min(G.maxHp, G.hp + n);
   hud.setHP(G.hp, G.maxHp);
@@ -192,17 +196,6 @@ function setTheme(name) {
   hero.shadow.visible = !world.flying;
   if (allies.ally?.hero.shadow) allies.ally.hero.shadow.visible = !world.flying;
 }
-function setTrialTheme(name) {
-  trialTheme = name;
-  if (G.state !== 'play' || G.chapter?.trial) setTheme(name);
-  document.querySelectorAll('.scene-btn').forEach((b) => b.classList.toggle('on', b.dataset.s === name));
-  try { localStorage.setItem('ssfml.scene', name); } catch { /* 忽略 */ }
-}
-document.querySelectorAll('.scene-select').forEach((el) => {
-  el.innerHTML = Object.entries(THEMES).map(([k, t]) => `<button class="scene-btn" data-s="${k}" title="${t.desc}">${t.name}</button>`).join('');
-});
-document.querySelectorAll('.scene-btn').forEach((b) => b.addEventListener('click', () => setTrialTheme(b.dataset.s)));
-document.querySelectorAll('.scene-btn').forEach((b) => b.classList.toggle('on', b.dataset.s === trialTheme));
 monsters.setFlying(world.flying);
 wheel = new SkillWheel(document.getElementById('wheel'), skills.list, (i) => { skills.current = i; });
 
@@ -296,7 +289,8 @@ function hurt(dmg, from, attacker) {
   if (G.invulT > 0) return;
   const t = TS();
   if (skills.guardT > 0) dmg = Math.max(1, Math.round(dmg * 0.5));
-  if (t.dr) dmg = Math.max(1, Math.round(dmg * (1 - Math.min(0.6, t.dr))));
+  const dr = (t.dr || 0) + RX().dr;
+  if (dr) dmg = Math.max(1, Math.round(dmg * (1 - Math.min(0.6, dr))));
   // 以血还血：反伤近战攻击者
   if (attacker && t.thorns) monsters.damage(attacker, t.thorns, { elem: 'metal', critRate: 0, quiet: true });
   // 护盾先吸收
@@ -387,6 +381,12 @@ monsters.on('kill', (m) => {
     if (t.cdKill) for (let i = 0; i < skills.cd.length; i++) skills.cd[i] = Math.max(0, skills.cd[i] - t.cdKill);
   }
   if (m.type === 'boss') {
+    // 第五章起首领掉落幻境地图（幻境内的奖励在破除时结算）
+    const ch = G.chapter;
+    if (G.state === 'play' && ch && !ch.rift) {
+      const drop = storyDrop(ch.no, !!m.spec?.mini);
+      if (drop) gainMap(drop);
+    }
     hud.showBoss(false);
     hud.showCharge(false);
     G.slowT = 1.2;
@@ -495,7 +495,6 @@ const campaign = new Campaign({
     else dialog.bark(() => hero.getChestPos(new THREE.Vector3()).setY(3.6), `${dialog.resolveSpeaker(who).name}：${text}`);
   },
   onReward(ch, done) {
-    if (ch.trial) { done(); return; }
     if (!progress.cleared.includes(ch.no)) { progress.cleared.push(ch.no); book.addPages(ch.reward.pages || 2); }
     saveProgress();
     const el = document.getElementById('reward');
@@ -508,7 +507,7 @@ const campaign = new Campaign({
     el.querySelector('.btn-main').onclick = () => { el.classList.add('hidden'); G.talking = false; done(); };
   },
   onSection() {
-    G.shield = TS().shield || 0;
+    G.shield = (TS().shield || 0) + RX().shield;
     if (G.state !== 'play' || G.hp >= G.maxHp) return;
     const n = Math.round(G.maxHp * 0.25);
     G.hp = Math.min(G.maxHp, G.hp + n);
@@ -519,7 +518,7 @@ const campaign = new Campaign({
     G.state = 'over';
     world.setPace(0.3);
     allies.clear();
-    if (ch.trial) { showResult(true); return; }
+    if (ch.rift) { riftWin(ch.rift); return; }
     talents.addXp(heroStyle, 30);
     const key = `${ch.no}-${ch.sectionIndex}`;
     const fresh = !progress.nodes.includes(key);
@@ -528,6 +527,8 @@ const campaign = new Campaign({
     // 回到地图，滚到下一个节点
     let nno = ch.no, nk = ch.sectionIndex + 1;
     if (nk >= ch.sectionCount) { nno = Math.min(9, ch.no + 1); nk = nno === ch.no ? ch.sectionIndex : 0; }
+    // 第九章终了：开启终局地图
+    if (fresh && ch.no === 9 && ch.sectionIndex === ch.sectionCount - 1) { openEndgame('九幽已封，太虚幻海由此开启'); return; }
     openChapters(nno, nk);
     if (fresh) setTimeout(() => worldMap.unlockFx(nno, nk), 400);
   },
@@ -551,25 +552,28 @@ function startGame(ch) {
   G.chapter = ch;
   applyTalents();
   G.maxHp = maxHp();
-  G.shield = TS().shield || 0;
+  const rx = RX();
+  G.shield = (TS().shield || 0) + rx.shield;
+  G.fogCd = 12;
   G.usedDeathless = false;
   G.usedPhoenix = false;
   G.invulT = 0;
   G.regenAcc = 0;
   G.famT = 1;
-  skills.dmgBonus = 1 + 0.05 * clearedCount();
+  skills.dmgBonus = (1 + 0.05 * clearedCount()) * (1 + rx.power);
+  skills.cdMul = 1 + rx.cd;
   Object.assign(G, { state: 'play', paused: false, talking: false, qte: false, hitStop: 0, heartT: 0, recentHits: [], repelReady: 0, hp: G.maxHp, kills: 0, combo: 0, time: 0, slowT: 0 });
   fogT = 0;
   fogEl.classList.remove('on');
-  setTheme(ch.trial ? trialTheme : ch.scene);
+  setTheme(ch.scene);
   world.setPace(1);
   hud.setHP(G.hp, G.maxHp, G.shield);
   hud.setKills(0);
   hud.showBoss(false);
   hud.showCharge(false);
   hud.setBoss(1, 1);
-  hud.setWave(ch.trial ? '自由试炼' : `第${CN_NUM[ch.no]}章`, ch.sectionTitle || ch.name, '');
-  for (const id of ['screen-start', 'screen-result', 'worldmap', 'reward']) document.getElementById(id).classList.add('hidden');
+  hud.setWave(ch.rift ? `幻境 Lv${ch.rift.lv}` : `第${CN_NUM[ch.no]}章`, ch.sectionTitle || ch.name, '');
+  for (const id of ['screen-start', 'screen-result', 'worldmap', 'reward', 'endgame', 'bag']) document.getElementById(id).classList.add('hidden');
   campaign.start(ch);
 }
 
@@ -581,17 +585,52 @@ function gameOver() {
   setTimeout(() => showResult(false), 900);
 }
 
-function showResult(win) {
+function showResult(win, loot) {
   const el = document.getElementById('screen-result');
   el.classList.remove('hidden');
   el.querySelector('.result').classList.toggle('win', win);
-  document.getElementById('result-title').textContent = win ? '试炼完成' : (heroStyle === 'male' ? '剑客力竭' : '剑仙力竭');
   const ch = G.chapter;
-  document.getElementById('result-sub').textContent = win ? '镇山魔君已被封印' : `止步于 ${campaign.label} · ${campaign.section}`;
+  const rift = ch?.rift;
+  document.getElementById('result-title').textContent = win ? '幻境破除' : rift ? '迷失幻境' : (heroStyle === 'male' ? '剑客力竭' : '剑仙力竭');
+  document.getElementById('result-sub').textContent = win ? `${mapName(rift)} Lv${rift.lv}` : `止步于 ${campaign.label} · ${campaign.section}`;
   const t = Math.floor(G.time);
   document.getElementById('result-stats').innerHTML =
     `斩妖：${G.kills}<br>用时：${Math.floor(t / 60)}分${t % 60}秒<br>剩余气血：${Math.max(0, Math.ceil(G.hp))}/${G.maxHp}`;
-  document.getElementById('btn-retry').onclick = () => startGame(ch);
+  const lootEl = document.getElementById('result-loot');
+  lootEl.classList.toggle('hidden', !loot && !rift);
+  if (loot) {
+    lootEl.innerHTML = `<div class="rl-mul">奖励倍率 ×${loot.mul.toFixed(2)}</div>
+      <div>修为 +${loot.xp}${talents.state.fast ? '（×10 测试加速）' : ''}</div>
+      <div>出战法术熟练度 各 +${loot.skillXp}</div>
+      <div>心法残页 ×${loot.pages}</div>
+      ${loot.maps.map((m) => { const r = rarityOf(m.affixes.length); return `<div class="rl-map"><i style="background:${r.color}">${r.name}</i>${mapName(m)} Lv${m.lv} · ${m.affixes.length} 词缀</div>`; }).join('')}
+      ${loot.lost ? `<div>行囊已满，${loot.lost} 张地图散失</div>` : ''}`;
+  } else if (rift) lootEl.innerHTML = '<div class="rl-mul">幻境崩散，地图已损毁</div>';
+  const retry = document.getElementById('btn-retry');
+  retry.classList.toggle('hidden', !!rift);
+  retry.onclick = () => startGame(ch);
+  document.getElementById('btn-chapters').textContent = rift ? '返回太虚幻海' : '返回章节';
+}
+
+/** 获得一张幻境地图（主线掉落） */
+const dropEl = document.getElementById('droptoast');
+function gainMap(m) {
+  const it = inv.add(m);
+  const r = rarityOf(m.affixes.length);
+  dropEl.textContent = it ? `掉落：${mapName(m)} Lv${m.lv}（${r.name}）` : '行囊已满，幻境地图散失';
+  dropEl.style.borderColor = r.color;
+  dropEl.classList.remove('show'); void dropEl.offsetWidth; dropEl.classList.add('show');
+}
+
+/** 破除幻境：结算奖励 */
+function riftWin(map) {
+  const loot = riftLoot(map);
+  talents.addXp(heroStyle, loot.xp);
+  for (const d of skills.list) book.addXp(d.id, loot.skillXp);
+  book.addPages(loot.pages);
+  loot.lost = 0;
+  for (const m of loot.maps) if (!inv.add(m)) loot.lost++;
+  setTimeout(() => showResult(true, loot), 600);
 }
 
 // ---------------- 剧情地图 ----------------
@@ -605,25 +644,68 @@ const worldMap = new WorldMap(mapEl, {
 function openChapters(no, k) {
   document.getElementById('screen-start').classList.add('hidden');
   document.getElementById('screen-result').classList.add('hidden');
-  mapEl.querySelector('.wm-bonus').textContent = `已通关 ${clearedCount()} 章 · 伤害 +${clearedCount() * 5}% · 气血 ${maxHp()}`;
+  mapEl.querySelector('.wm-bonus').textContent = `已通关 ${clearedCount()} 章 · 伤害 +${clearedCount() * 5}% · 气血 ${maxHp(riftFx(null))}`;
+  egEl.classList.add('hidden');
+  refreshEndgameEntry();
   mapEl.querySelector('[data-act=unlock]').textContent = progress.unlockAll ? '解锁全部：开' : '解锁全部：关';
   worldMap.open(no, k);
 }
 mapEl.querySelector('[data-act=back]').addEventListener('click', () => { worldMap.close(); document.getElementById('screen-start').classList.remove('hidden'); G.state = 'title'; });
 mapEl.querySelector('[data-act=unlock]').addEventListener('click', () => { progress.unlockAll = !progress.unlockAll; saveProgress(); openChapters(); });
 mapEl.querySelector('[data-act=reset]').addEventListener('click', () => { progress.cleared = []; progress.nodes = []; saveProgress(); openChapters(); });
-mapEl.querySelector('[data-act=trial]').addEventListener('click', () => {
+mapEl.querySelector('[data-act=endgame]').addEventListener('click', () => {
+  if (endgameOpen()) { openEndgame(); return; }
   const sheet = mapEl.querySelector('.wm-sheet');
-  sheet.innerHTML = `<div class="wm-card panel" style="--cc:#a070e0"><button class="sp-x" data-act="sheet-close">✕</button>
-    <div class="wm-sec">自由试炼</div><div class="wm-teaser">不涉剧情：五波魔怪 + 镇山魔君，可任选场景。</div>
-    <div class="seg scene-select wm-scenes">${Object.entries(THEMES).map(([k, t]) => `<button class="scene-btn ${k === trialTheme ? 'on' : ''}" data-s="${k}">${t.name}</button>`).join('')}</div>
-    <button class="btn-main" data-act="trial-go">开始试炼</button></div>`;
-  sheet.querySelectorAll('.scene-btn').forEach((b) => b.addEventListener('click', () => setTrialTheme(b.dataset.s)));
-  sheet.querySelector('[data-act=trial-go]').addEventListener('click', () => { worldMap.close(); startGame(TRIAL); });
+  sheet.innerHTML = `<div class="wm-card panel" style="--cc:#7a3aa8"><button class="sp-x" data-act="sheet-close">✕</button>
+    <div class="wm-ch">终局玩法</div><div class="wm-sec">太虚幻海 · 未开启</div>
+    <div class="wm-teaser">通关第九章「九幽血战，一剑封魔」后开启。<br>第五章起，首领会掉落<b>幻境地图</b>，可先收进行囊。</div></div>`;
   sheet.classList.remove('hidden');
 });
 document.getElementById('btn-start').addEventListener('click', () => { initAudio(); openChapters(); });
-document.getElementById('btn-chapters').addEventListener('click', () => openChapters(G.chapter?.no, G.chapter?.sectionIndex));
+document.getElementById('btn-chapters').addEventListener('click', () => {
+  if (G.chapter?.rift) { document.getElementById('screen-result').classList.add('hidden'); openEndgame(); return; }
+  openChapters(G.chapter?.no, G.chapter?.sectionIndex);
+});
+
+// ---------------- 终局：太虚幻海 / 行囊 ----------------
+const egEl = document.getElementById('endgame');
+const bagEl = document.getElementById('bag');
+egEl.querySelector('.eg-top').innerHTML = endgameArt();
+const enterRift = (it) => {
+  if (!inv.remove(it.uid)) return;
+  bagEl.classList.add('hidden');
+  initAudio();
+  startGame(riftChapter(it));
+};
+const egBag = new BagView(egEl, inv, { canEnter: () => true, onEnter: enterRift, pages: () => book.state.pages });
+const bagView = new BagView(bagEl, inv, { canEnter: endgameOpen, onEnter: enterRift, pages: () => book.state.pages });
+function openEndgame(msg) {
+  G.state = 'title';
+  for (const id of ['screen-start', 'screen-result', 'worldmap']) document.getElementById(id).classList.add('hidden');
+  egBag.closeSheet();
+  egBag.render();
+  egEl.classList.remove('hidden');
+  if (msg) hud.showBanner('太虚幻海', msg, 2600);
+}
+egEl.querySelector('[data-act=back]').addEventListener('click', () => { egEl.classList.add('hidden'); document.getElementById('screen-start').classList.remove('hidden'); });
+egEl.querySelector('[data-act=chapters]').addEventListener('click', () => { egEl.classList.add('hidden'); openChapters(); });
+egEl.querySelector('[data-act=rift]').addEventListener('click', () => {
+  const first = egEl.querySelector('.eg-card');
+  if (first) { first.scrollIntoView({ behavior: 'smooth', block: 'center' }); first.classList.remove('eg-hl'); void first.offsetWidth; first.classList.add('eg-hl'); }
+  else egEl.querySelector('.eg-empty')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+egEl.querySelector('[data-act=give]').addEventListener('click', () => {
+  for (let i = 0; i < 3; i++) inv.add(rollMap(1 + Math.floor(Math.random() * 5)));
+  egBag.render();
+});
+egEl.querySelector('[data-act=clear]').addEventListener('click', (e) => {
+  if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = '确认清空'; return; }
+  delete e.target.dataset.sure; e.target.textContent = '清空行囊';
+  inv.clear(); egBag.render();
+});
+bagEl.querySelector('[data-act=back]').addEventListener('click', () => bagEl.classList.add('hidden'));
+document.getElementById('btn-bag').addEventListener('click', () => { bagView.closeSheet(); bagView.render(); bagEl.classList.remove('hidden'); });
+function refreshEndgameEntry() { mapEl.querySelector('[data-act=endgame]').classList.toggle('lock', !endgameOpen()); }
 
 // ---------------- 设置 ----------------
 const settingsEl = document.getElementById('settings');
@@ -645,7 +727,8 @@ document.getElementById('btn-quit').addEventListener('click', () => {
   G.state = 'over';
   monsters.clear(); skills.clear(); dialog.clear(); allies.clear();
   hud.showBoss(false); hud.showCharge(false);
-  openChapters(G.chapter?.no, G.chapter?.sectionIndex);
+  if (G.chapter?.rift) openEndgame();
+  else openChapters(G.chapter?.no, G.chapter?.sectionIndex);
 });
 
 const talentPage = new TalentPage(document.getElementById('talentpage'), talents);
@@ -749,6 +832,16 @@ function frame() {
       if (G.regenAcc >= 1) { const n = Math.floor(G.regenAcc); G.regenAcc -= n; G.hp = Math.min(G.maxHp, G.hp + n); hud.setHP(G.hp, G.maxHp, G.shield); }
     }
     if (t.familiar) updateFamiliar(dt);
+    const rx = RX();
+    if (rx.regen && G.hp < G.maxHp) {
+      G.regenAcc += rx.regen * dt;
+      if (G.regenAcc >= 1) { const n = Math.floor(G.regenAcc); G.regenAcc -= n; G.hp = Math.min(G.maxHp, G.hp + n); hud.setHP(G.hp, G.maxHp, G.shield); }
+    }
+    // 迷障词缀：周期性幻雾
+    if (rx.fog && !G.talking) {
+      G.fogCd -= dt;
+      if (G.fogCd <= 0) { G.fogCd = 16 + Math.random() * 6; fogT = 4; fogEl.classList.add('on'); }
+    }
     campaign.update(dt);
     if (G.comboT > 0) { G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
   }
@@ -785,6 +878,6 @@ frame();
 
 // 调试入口
 window.__game = {
-  renderer, book, skillPage, skillIcon, G, monsters, skills, campaign, dialog, allies, progress, CHAPTERS, TRIAL, startSection, worldMap, talents, talentPage,
+  renderer, book, skillPage, skillIcon, G, monsters, skills, campaign, dialog, allies, progress, CHAPTERS, inv, rollMap, riftChapter, openEndgame, startSection, worldMap, talents, talentPage,
   get hero() { return hero; }, setHero, setTheme, get world() { return world; }, startGame, camera,
 };

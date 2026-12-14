@@ -19,11 +19,12 @@ export class Campaign {
 
   get label() {
     if (!this.ch) return '';
-    return this.ch.trial ? '自由试炼' : `第${CN_NUM[this.ch.no]}章`;
+    return this.ch.rift ? `幻境 Lv${this.ch.rift.lv}` : `第${CN_NUM[this.ch.no]}章`;
   }
 
   /** 难度：章节越后魔怪越强 */
   mods() {
+    if (this.ch.mods) return this.ch.mods;
     const n = this.ch.no || 1;
     return { hpMul: 1 + (n - 1) * 0.3, dmgMul: 1 + (n - 1) * 0.12 };
   }
@@ -32,7 +33,7 @@ export class Campaign {
     this.ch = ch;
     this.i = -1;
     this.done = false;
-    this.section = ch.trial ? '' : ch.name;
+    this.section = ch.name;
     this.next();
   }
 
@@ -73,7 +74,7 @@ export class Campaign {
       case 'boss': {
         const spec = BOSSES[s.id];
         const n = this.ch.no || 1;
-        this.cur.boss = C.monsters.spawnBoss(s.id, { dmgMul: 1 + (n - 1) * 0.08 });
+        this.cur.boss = C.monsters.spawnBoss(s.id, this.ch.bossMods?.[s.id] || { dmgMul: 1 + (n - 1) * 0.08 });
         this.cur.boss.minionHp = this.mods().hpMul;
         C.hud.showBanner(spec.mini ? '强敌 · ' + spec.name : '首领 · ' + spec.name, spec.title || '', 2200);
         break;

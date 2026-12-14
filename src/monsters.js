@@ -305,7 +305,7 @@ export class Monster {
     this.species = mods.species || null;
     this.bossId = mods.boss || null;
     this.maxHp = this.hp = Math.round(d.hp * (mods.hpMul || 1));
-    this.speed = d.speed * rnd(0.9, 1.1);
+    this.speed = d.speed * rnd(0.9, 1.1) * (mods.spdMul || 1);
     this.wn = d.wn;
     this.dmg = d.dmg * (mods.dmgMul || 1);
     this.radius = d.radius * d.scale;

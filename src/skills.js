@@ -154,7 +154,7 @@ export class SkillSystem {
   applyTalents(def, p) {
     const T = this.T, e = def.elem;
     const cdCut = (T.cd_all || 0) + (T['cd_' + e] || 0) + (this.lowHp ? T.cdLow || 0 : 0);
-    p.cd *= Math.max(0.35, 1 - cdCut);
+    p.cd *= Math.max(0.35, 1 - cdCut) * (this.cdMul || 1);
     p.crit = (p.crit || 0) + (T.crit_all || 0) + (T['crit_' + e] || 0);
     const area = 1 + (T['area_' + e] || 0);
     if (p.r) p.r *= area;

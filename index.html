@@ -62,6 +62,7 @@
 
       <div id="combo"></div>
       <div id="lvtoast"></div>
+      <div id="droptoast"></div>
       <div id="banner"><div class="ribbon"><span id="banner-text"></span></div><div id="banner-sub"></div></div>
       <div id="wheel"></div>
       <div id="hint"></div>
@@ -90,7 +91,7 @@
         <div class="tip">魔怪贴身后会连续攻击剑客，头顶出现<b>红色叹号</b>即将出手；<b>威能</b>越高伤害越大，优先斩之！</div>
       </div>
       <div id="hero-select"></div>
-      <div class="start-btns"><button id="btn-skills" class="btn-sub">技能</button><button id="btn-talents" class="btn-sub">天赋</button></div>
+      <div class="start-btns"><button id="btn-skills" class="btn-sub">技能</button><button id="btn-talents" class="btn-sub">天赋</button><button id="btn-bag" class="btn-sub">行囊</button></div>
       <button id="btn-start" class="btn-main">御剑出发</button>
     </div>
 
@@ -99,6 +100,7 @@
         <div class="result-title" id="result-title">封魔成功</div>
         <div class="result-sub" id="result-sub"></div>
         <div class="result-stats" id="result-stats"></div>
+        <div class="result-loot hidden" id="result-loot"></div>
         <button id="btn-retry" class="btn-main">再战一次</button>
         <button id="btn-chapters" class="btn-sub">返回章节</button>
       </div>
@@ -108,8 +110,31 @@
       <div class="wm-head"><div><b>封魔之路</b><span class="wm-bonus"></span></div><button class="sp-x" data-act="back">✕</button></div>
       <div class="wm-scroll"></div>
       <div class="wm-foot">
-        <button class="btn-sub" data-act="trial">自由试炼</button>
+        <button class="btn-sub eg-entry" data-act="endgame">太虚幻海</button>
         <span class="wm-test">测试</span><button class="wm-tb" data-act="unlock">解锁全部</button><button class="wm-tb" data-act="reset">重置进度</button>
+      </div>
+      <div class="wm-sheet hidden"></div>
+    </div>
+
+    <div id="endgame" class="eg-screen hidden">
+      <div class="wm-head"><div><b>太虚幻海</b><span class="wm-bonus">终局玩法</span></div><button class="sp-x" data-act="back">✕</button></div>
+      <div class="eg-body">
+        <div class="eg-top"></div>
+        <div class="eg-bar"><span class="eg-count"></span><span class="eg-sort"><button data-sort="lv">按等级</button><button data-sort="aff">按词缀</button></span></div>
+        <div class="eg-list"></div>
+      </div>
+      <div class="wm-foot">
+        <button class="btn-sub" data-act="chapters">封魔之路</button>
+        <span class="wm-test">测试</span><button class="wm-tb" data-act="give">+3 幻境地图</button><button class="wm-tb" data-act="clear">清空行囊</button>
+      </div>
+      <div class="wm-sheet hidden"></div>
+    </div>
+
+    <div id="bag" class="eg-screen hidden">
+      <div class="wm-head"><div><b>行囊</b><span class="wm-bonus">物品</span></div><button class="sp-x" data-act="back">✕</button></div>
+      <div class="eg-body">
+        <div class="eg-bar"><span class="eg-count"></span><span class="eg-sort"><button data-sort="lv">按等级</button><button data-sort="aff">按词缀</button></span></div>
+        <div class="eg-list"></div>
       </div>
       <div class="wm-sheet hidden"></div>
     </div>
@@ -131,7 +156,6 @@
         <div class="row"><span>法轮位置</span>
           <div class="seg" id="seg-hand"><button data-v="left">左手</button><button data-v="right">右手</button></div>
         </div>
-        <div class="row col"><span>场景（自由试炼）</span><div class="seg scene-select"></div></div>
         <div class="row"><span>音效</span>
           <div class="seg" id="seg-sound"><button data-v="on">开</button><button data-v="off">关</button></div>
         </div>
