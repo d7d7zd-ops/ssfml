@@ -310,9 +310,10 @@ try { autoMode = localStorage.getItem('ssfml.mode') === 'auto'; } catch { /* 忽
 const autoBtn = document.getElementById('btn-auto');
 function applyMode(v) {
   autoMode = v === 'auto';
+  skills.autoK = autoMode ? 0.8 : 1; // 自动模式：法术伤害八折
   document.querySelectorAll('#seg-mode button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
   autoBtn.classList.toggle('on', autoMode);
-  autoBtn.querySelector('small').textContent = autoMode ? '开' : '关';
+  autoBtn.querySelector('small').textContent = autoMode ? '开·八折' : '关';
   try { localStorage.setItem('ssfml.mode', v); } catch { /* 忽略 */ }
 }
 document.querySelectorAll('#seg-mode button').forEach((b) => b.addEventListener('click', () => applyMode(b.dataset.v)));

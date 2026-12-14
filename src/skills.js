@@ -182,7 +182,7 @@ export class SkillSystem {
   /** 天赋带来的伤害倍率 */
   dmgMul(elem) {
     const T = this.T;
-    let k = this.dmgBonus * (1 + (T.dmg_all || 0) + (T['dmg_' + elem] || 0));
+    let k = this.dmgBonus * (this.autoK || 1) * (1 + (T.dmg_all || 0) + (T['dmg_' + elem] || 0));
     if (T.rotation) k *= 1 + this.rot.stacks * T.rotation;
     if (T.harmony && this.harmony) k *= 1 + T.harmony;
     return k;
