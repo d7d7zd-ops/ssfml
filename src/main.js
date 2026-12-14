@@ -19,6 +19,7 @@ import { BagView, endgameArt } from './endgame.js';
 import { Equipment, rollEquip, storyEquipDrop, riftEquipDrops, itemName, quality } from './equipment.js';
 import { EquipPage } from './equippage.js';
 import { TowerView, TowerProgress, towerChapter, towerLoot } from './tower.js';
+import { XinmoView, XinmoProgress, xinmoChapter, xinmoLoot, makeMirror, drawBoons, boonCard, JIE } from './xinmo.js';
 import { rollGem, gemName, GEM_LV_COLOR } from './gems.js';
 import { SET_IDS, SLOTS, MAT_NAME } from './equipdefs.js';
 import { WorldMap } from './mapview.js';
@@ -53,12 +54,17 @@ const TS = () => {
   if (tsCache) return tsCache;
   const o = { ...talents.stats(heroStyle) };
   for (const [k, v] of Object.entries(equip.stats(heroStyle))) o[k] = (o[k] || 0) + v;
+  for (const [k, v] of Object.entries(G.runFx || {})) o[k] = (o[k] || 0) + v; // 心魔劫：本局心念
   return (tsCache = o);
 };
 const inv = new Inventory();
 const equip = new Equipment(inv);
 /** 当前幻境词缀效果（不在幻境中则全为 0） */
-const RX = () => riftFx(G.chapter?.rift);
+const RX = () => {
+  const o = riftFx(G.chapter?.rift);
+  for (const [k, v] of Object.entries(G.runCurse || {})) o[k] = (o[k] || 0) + v; // 心魔低语的代价
+  return o;
+};
 const maxHp = (rx = RX()) => { const t = TS(); return Math.round((120 + 10 * clearedCount() + (t.hp || 0)) * (1 + (t.hpPct || 0)) * (1 + rx.maxHp)); };
 const endgameOpen = () => progress.unlockAll || progress.cleared.includes(9);
 const unlocked = (no) => progress.unlockAll || no === 1 || progress.cleared.includes(no - 1);
@@ -183,6 +189,7 @@ setHero(heroStyle);
 // 对话说话人：主角与当前首领
 dialog.resolveSpeaker = (id) => {
   if (id === 'hero') { const h = HEROES[heroStyle]; return { name: h.name, char: h.short, color: h.color }; }
+  if (id === 'mirror') return { name: BOSSES['xinmo_' + heroStyle]?.name || '心魔', char: '魔', color: '#6a20a0' };
   if (id === 'boss') {
     const b = monsters.boss || pendingBoss();
     const name = b?.def?.name || b?.name || '???';
@@ -193,7 +200,7 @@ dialog.resolveSpeaker = (id) => {
 /** 对话发生在首领登场前时，找脚本中下一个首领 */
 function pendingBoss() {
   const steps = campaign.ch?.steps || [];
-  for (let i = campaign.i; i < steps.length; i++) if (steps[i].t === 'boss') return { name: BOSS_NAMES[steps[i].id] };
+  for (let i = campaign.i; i < steps.length; i++) if (steps[i].t === 'boss') return { name: BOSSES[steps[i].id]?.name };
   return null;
 }
 import { BOSSES } from './bestiary.js';
@@ -529,6 +536,10 @@ const campaign = new Campaign({
     G.talking = true;
     el.querySelector('.btn-main').onclick = () => { el.classList.add('hidden'); G.talking = false; done(); };
   },
+  onBoon(done) {
+    G.jie = (G.jie || 0) + 1;
+    showBoons(done);
+  },
   onSection() {
     G.shield = (TS().shield || 0) + RX().shield;
     if (G.state !== 'play' || G.hp >= G.maxHp) return;
@@ -541,6 +552,7 @@ const campaign = new Campaign({
     G.state = 'over';
     world.setPace(0.3);
     allies.clear();
+    if (ch.xinmo) { xinmoEnd(true); return; }
     if (ch.tower) { towerWin(ch.tower); return; }
     if (ch.rift) { riftWin(ch.rift); return; }
     talents.addXp(heroStyle, 30);
@@ -574,6 +586,7 @@ function startGame(ch) {
   dialog.clear();
   allies.clear();
   G.chapter = ch;
+  G.runFx = {}; G.runCurse = {}; G.boonTaken = []; G.jie = 0; G.thunderT = 4;
   applyTalents();
   G.maxHp = maxHp();
   const rx = RX();
@@ -596,8 +609,8 @@ function startGame(ch) {
   hud.showBoss(false);
   hud.showCharge(false);
   hud.setBoss(1, 1);
-  hud.setWave(ch.tower ? '镇妖塔' : ch.rift ? `幻境 Lv${ch.rift.lv}` : `第${CN_NUM[ch.no]}章`, ch.sectionTitle || ch.name, '');
-  for (const id of ['screen-start', 'screen-result', 'worldmap', 'reward', 'endgame', 'bag', 'tower']) document.getElementById(id).classList.add('hidden');
+  hud.setWave(ch.xinmo ? '心魔劫' : ch.tower ? '镇妖塔' : ch.rift ? `幻境 Lv${ch.rift.lv}` : `第${CN_NUM[ch.no]}章`, ch.sectionTitle || ch.name, '');
+  for (const id of ['screen-start', 'screen-result', 'worldmap', 'reward', 'endgame', 'bag', 'tower', 'xinmo', 'boon']) document.getElementById(id).classList.add('hidden');
   campaign.start(ch);
 }
 
@@ -606,6 +619,7 @@ function gameOver() {
   world.setPace(0);
   hud.showCharge(false);
   dialog.clear();
+  if (G.chapter?.xinmo) { setTimeout(() => xinmoEnd(false), 900); return; }
   setTimeout(() => showResult(false), 900);
 }
 
@@ -614,11 +628,12 @@ function showResult(win, loot) {
   el.classList.remove('hidden');
   el.querySelector('.result').classList.toggle('win', win);
   const ch = G.chapter;
+  const xm = ch?.xinmo;
   const tower = ch?.tower;
-  const rift = !tower && ch?.rift;
-  document.getElementById('result-title').textContent = tower ? (win ? '破层而上' : '止步镇妖塔')
+  const rift = !tower && !xm && ch?.rift;
+  document.getElementById('result-title').textContent = xm ? (win ? '心魔已斩' : '道心失守') : tower ? (win ? '破层而上' : '止步镇妖塔')
     : win ? '幻境破除' : rift ? '迷失幻境' : (heroStyle === 'male' ? '剑客力竭' : '剑仙力竭');
-  document.getElementById('result-sub').textContent = tower ? `镇妖塔 · 第 ${tower} 层${win && loot?.first ? ' · 首通' : ''}`
+  document.getElementById('result-sub').textContent = xm ? `心魔劫 · 劫境 ${xm} · 渡过 ${loot?.cleared ?? 0}/6 劫${win && loot?.first ? ' · 首次' : ''}` : tower ? `镇妖塔 · 第 ${tower} 层${win && loot?.first ? ' · 首通' : ''}`
     : win ? `${mapName(ch.rift)} Lv${ch.rift.lv}` : `止步于 ${campaign.label} · ${campaign.section}`;
   const t = Math.floor(G.time);
   document.getElementById('result-stats').innerHTML =
@@ -629,7 +644,12 @@ function showResult(win, loot) {
       ${(L.gear || []).map((g) => { const q = quality(g); return `<div class="rl-map"><i style="background:${q.color}">${q.name}</i>${itemName(g)} · Lv${g.lv}</div>`; }).join('')}
       ${(L.gems || []).map((g) => `<div class="rl-map"><i style="background:${GEM_LV_COLOR[g.lv - 1]}">灵石</i>${gemName(g)}</div>`).join('')}
       ${L.lost ? `<div>行囊已满，${L.lost} 件物品散失</div>` : ''}`;
-  if (loot && tower) {
+  if (loot && xm) {
+    lootEl.innerHTML = `<div class="rl-mul">${loot.mul > 1 ? `奖励 ×${loot.mul.toFixed(2)}（贪念）` : `渡过 ${loot.cleared} 劫`}</div>
+      <div>修为 +${loot.xp}${talents.state.fast ? '（×10 测试加速）' : ''}</div>
+      <div>${MAT_NAME} +${loot.mats}</div>${items(loot)}
+      ${G.boonTaken.length ? `<div class="rl-boons">本局心念：${G.boonTaken.map((b) => b.name).join('、')}</div>` : ''}`;
+  } else if (loot && tower) {
     lootEl.innerHTML = `<div class="rl-mul">${loot.first ? '首通奖励' : '重复挑战奖励'}</div>
       <div>修为 +${loot.xp}${talents.state.fast ? '（×10 测试加速）' : ''}</div>
       <div>${MAT_NAME} +${loot.mats}</div>${items(loot)}`;
@@ -641,9 +661,9 @@ function showResult(win, loot) {
   } else if (rift) lootEl.innerHTML = '<div class="rl-mul">幻境崩散，地图已损毁</div>';
   const retry = document.getElementById('btn-retry');
   retry.classList.toggle('hidden', !!rift);
-  retry.textContent = tower && win ? `挑战第 ${tower + 1} 层` : '再战一次';
-  retry.onclick = () => (tower && win ? startTower(tower + 1) : startGame(ch));
-  document.getElementById('btn-chapters').textContent = tower ? '返回镇妖塔' : rift ? '返回太虚幻海' : '返回章节';
+  retry.textContent = tower && win ? `挑战第 ${tower + 1} 层` : xm ? (win ? `挑战劫境 ${xm + 1}` : '再渡此劫') : '再战一次';
+  retry.onclick = () => (tower && win ? startTower(tower + 1) : xm ? startXinmo(win ? xm + 1 : xm) : startGame(ch));
+  document.getElementById('btn-chapters').textContent = xm ? '返回心魔劫' : tower ? '返回镇妖塔' : rift ? '返回太虚幻海' : '返回章节';
 }
 
 /** 获得一张幻境地图（主线掉落） */
@@ -669,6 +689,71 @@ function gainGem(g) {
   dropEl.textContent = ok ? `掉落灵石：${gemName(g)}` : '行囊已满，灵石散失';
   dropEl.style.borderColor = GEM_LV_COLOR[g.lv - 1];
   dropEl.classList.remove('show'); void dropEl.offsetWidth; dropEl.classList.add('show');
+}
+
+// ---------------- 心魔劫 ----------------
+const boonEl = document.getElementById('boon');
+function showBoons(done) {
+  G.talking = true;
+  hold.id = null;
+  lvToast.classList.remove('show');
+  const cards = drawBoons(G.boonTaken.map((b) => b.id));
+  boonEl.innerHTML = `<div class="xm-boons"><div class="xm-bh">渡过第 ${G.jie} 劫 · ${JIE[G.jie - 1]}</div><div class="xm-bt">心念 · 择其一</div>
+    ${cards.map(boonCard).join('')}
+    ${G.boonTaken.length ? `<div class="xm-taken">已有：${G.boonTaken.map((b) => b.name).join('、')}</div>` : ''}</div>`;
+  boonEl.classList.remove('hidden');
+  boonEl.querySelectorAll('[data-boon]').forEach((btn) => btn.addEventListener('click', () => {
+    const b = cards[+btn.dataset.boon];
+    G.boonTaken.push(b);
+    for (const [k, v] of Object.entries(b.fx)) G.runFx[k] = (G.runFx[k] || 0) + v;
+    for (const [k, v] of Object.entries(b.curse || {})) G.runCurse[k] = (G.runCurse[k] || 0) + v;
+    if (b.fx.shield) G.shield = (G.shield || 0) + b.fx.shield;
+    applyTalents();
+    if (G.hp > G.maxHp) G.hp = G.maxHp;
+    hud.setHP(G.hp, G.maxHp, G.shield);
+    boonEl.classList.add('hidden');
+    G.talking = false;
+    hud.showBanner(b.name, b.cost ? `${b.desc} · 代价：${b.cost}` : b.desc, 1600);
+    done();
+  }));
+}
+/** 第四劫：劫雷不分敌我 */
+function updateThunder(dt) {
+  if (!campaign.cur?.s?.thunder || G.talking) return;
+  G.thunderT -= dt;
+  if (G.thunderT > 0) return;
+  G.thunderT = 5;
+  const ms = monsters.list.filter((m) => !m.dead && m.state !== 'enter').sort(() => Math.random() - 0.5).slice(0, 3);
+  for (const m of ms) {
+    const p = m.root.position.clone();
+    skills.bolt(new THREE.Vector3(p.x, 16, p.z - 4), p, 0.14, 2);
+    monsters.damage(m, m.maxHp * 0.35, { elem: 'wood', critRate: 0 });
+  }
+  const hp = hero.root.position.clone();
+  skills.bolt(new THREE.Vector3(hp.x + 1, 16, hp.z - 4), hp.clone().setY(1.5), 0.14, 2);
+  fx.flash(hp, 0xbfe0ff, 160, 0.3);
+  hurt(Math.max(3, Math.round(G.maxHp * 0.06)), hp);
+}
+const xinmoProg = new XinmoProgress();
+function startXinmo(L) {
+  xinmoView.close();
+  initAudio();
+  const mirror = makeMirror(heroStyle, HEROES[heroStyle].name, skills.list.map((d) => d.elem));
+  startGame(xinmoChapter(L, mirror, () => G.runCurse || {}));
+}
+function xinmoEnd(win) {
+  const L = G.chapter.xinmo;
+  const cleared = win ? 6 : (G.jie || 0);
+  const first = win ? xinmoProg.clear(L) : false;
+  xinmoProg.state.runs++; xinmoProg.save();
+  const mul = 1 + (G.runCurse.reward || 0);
+  const loot = xinmoLoot(L, cleared, win, first, mul);
+  Object.assign(loot, { cleared, first, mul });
+  talents.addXp(heroStyle, loot.xp);
+  equip.addMats(loot.mats);
+  loot.lost = 0;
+  for (const it of [...loot.gems, ...loot.gear]) if (!inv.add(it)) loot.lost++;
+  setTimeout(() => showResult(win, loot), win ? 600 : 0);
 }
 
 /** 镇妖塔：通关结算 */
@@ -731,6 +816,7 @@ mapEl.querySelector('[data-act=endgame]').addEventListener('click', () => {
 });
 document.getElementById('btn-start').addEventListener('click', () => { initAudio(); openChapters(); });
 document.getElementById('btn-chapters').addEventListener('click', () => {
+  if (G.chapter?.xinmo) { document.getElementById('screen-result').classList.add('hidden'); G.state = 'title'; xinmoView.open(G.chapter.xinmo); return; }
   if (G.chapter?.tower) { document.getElementById('screen-result').classList.add('hidden'); G.state = 'title'; towerView.open(G.chapter.tower); return; }
   if (G.chapter?.rift) { document.getElementById('screen-result').classList.add('hidden'); openEndgame(); return; }
   openChapters(G.chapter?.no, G.chapter?.sectionIndex);
@@ -762,6 +848,12 @@ function startTower(f) {
   startGame(towerChapter(f));
 }
 egEl.querySelector('[data-act=tower]').addEventListener('click', () => { egEl.classList.add('hidden'); towerView.open(); });
+const xinmoView = new XinmoView(document.getElementById('xinmo'), xinmoProg, {
+  onStart: (L) => startXinmo(L),
+  onBack: () => { xinmoView.close(); openEndgame(); },
+  test: (act) => { if (act === 't-up') xinmoProg.state.best += 3; if (act === 't-reset') xinmoProg.state.best = 0; xinmoProg.save(); },
+});
+egEl.querySelector('[data-act=xinmo]').addEventListener('click', () => { egEl.classList.add('hidden'); xinmoView.open(); });
 
 function openEndgame(msg) {
   G.state = 'title';
@@ -811,7 +903,7 @@ document.getElementById('btn-quit').addEventListener('click', () => {
   G.state = 'over';
   monsters.clear(); skills.clear(); dialog.clear(); allies.clear();
   hud.showBoss(false); hud.showCharge(false);
-  if (G.chapter?.tower) { G.state = 'title'; towerView.open(G.chapter.tower); } else if (G.chapter?.rift) openEndgame();
+  if (G.chapter?.xinmo) { G.state = 'title'; xinmoView.open(G.chapter.xinmo); } else if (G.chapter?.tower) { G.state = 'title'; towerView.open(G.chapter.tower); } else if (G.chapter?.rift) openEndgame();
   else openChapters(G.chapter?.no, G.chapter?.sectionIndex);
 });
 
@@ -953,6 +1045,7 @@ function frame() {
       if (G.fogCd <= 0) { G.fogCd = 16 + Math.random() * 6; fogT = 4; fogEl.classList.add('on'); }
     }
     campaign.update(dt);
+    updateThunder(dt);
     if (G.comboT > 0) { G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
   }
   if (G.state !== 'title') {
@@ -996,6 +1089,6 @@ frame();
 
 // 调试入口
 window.__game = {
-  renderer, book, skillPage, skillIcon, G, monsters, skills, campaign, dialog, allies, progress, CHAPTERS, inv, equip, equipPage, towerProg, towerView, startTower, rollMap, riftChapter, openEndgame, startSection, worldMap, talents, talentPage,
+  renderer, book, skillPage, skillIcon, G, monsters, skills, campaign, dialog, allies, progress, CHAPTERS, inv, equip, equipPage, towerProg, towerView, startTower, xinmoProg, xinmoView, startXinmo, rollMap, riftChapter, openEndgame, startSection, worldMap, talents, talentPage,
   get hero() { return hero; }, setHero, setTheme, get world() { return world; }, startGame, camera,
 };

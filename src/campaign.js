@@ -19,11 +19,12 @@ export class Campaign {
 
   get label() {
     if (!this.ch) return '';
-    return this.ch.tower ? `镇妖塔 第${this.ch.tower}层` : this.ch.rift ? `幻境 Lv${this.ch.rift.lv}` : `第${CN_NUM[this.ch.no]}章`;
+    return this.ch.xinmo ? `心魔劫 劫境${this.ch.xinmo}` : this.ch.tower ? `镇妖塔 第${this.ch.tower}层` : this.ch.rift ? `幻境 Lv${this.ch.rift.lv}` : `第${CN_NUM[this.ch.no]}章`;
   }
 
   /** 难度：章节越后魔怪越强 */
   mods() {
+    if (this.ch.modsFn) return this.ch.modsFn();
     if (this.ch.mods) return this.ch.mods;
     const n = this.ch.no || 1;
     return { hpMul: 1 + (n - 1) * 0.3, dmgMul: 1 + (n - 1) * 0.12 };
@@ -74,12 +75,13 @@ export class Campaign {
       case 'boss': {
         const spec = BOSSES[s.id];
         const n = this.ch.no || 1;
-        this.cur.boss = C.monsters.spawnBoss(s.id, this.ch.bossMods?.[s.id] || { dmgMul: 1 + (n - 1) * 0.08 });
+        this.cur.boss = C.monsters.spawnBoss(s.id, this.ch.bossModsFn?.(s.id) || this.ch.bossMods?.[s.id] || { dmgMul: 1 + (n - 1) * 0.08 });
         this.cur.boss.minionHp = this.mods().hpMul;
         C.hud.showBanner(spec.mini ? '强敌 · ' + spec.name : '首领 · ' + spec.name, spec.title || '', 2200);
         break;
       }
       case 'reward': C.onReward(this.ch, () => this.next()); break;
+      case 'boon': if (C.onBoon) C.onBoon(() => this.next()); else this.next(); break;
       default: break;
     }
   }
