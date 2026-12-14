@@ -734,3 +734,34 @@ html, body {
 .ep-mats { font-family: sans-serif; }
 .ep-mats b { font-size: 13px; }
 .ep-head .ep-mats b { font-family: sans-serif; font-size: 13px; -webkit-text-stroke: 0; margin: 0; letter-spacing: 0; }
+
+/* ---------------- 灵石 ---------------- */
+.gem-ico { flex: none; overflow: visible; }
+.gem-glyph { font-family: var(--kai); font-size: 17px; font-weight: 900; fill: #fff; paint-order: stroke; stroke: #2b1d14; stroke-width: 3px; }
+.sp-socks { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.sp-sock { --gc: #c8a878; display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 12px; border: 2.5px solid var(--gc); background: #fffaf0; text-align: left; font-family: inherit; min-height: 44px; }
+.sp-sock span { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.sp-sock b { font-size: 13px; color: var(--gc); filter: brightness(0.75); }
+.sp-sock small { font-size: 11px; color: #6a4a2a; font-weight: 700; }
+.sp-sock.empty { border-style: dashed; background: #fbf2de; }
+.sp-sock.empty i { width: 30px; height: 30px; border-radius: 50%; border: 2px dashed #c8a878; display: grid; place-items: center; font-style: normal; font-weight: 900; color: #b08858; }
+.sp-sock.locked { border-color: #d8c8a8; background: #eee4d0; opacity: 0.85; }
+.sp-lock { font-style: normal; width: 30px; text-align: center; }
+.sp-gx { padding: 3px 8px; border-radius: 8px; border: 2px solid #8a5428; background: #fff3d6; font-size: 11px; font-weight: 800; }
+.sp-gemsheet { position: fixed; inset: 0; z-index: 8; display: flex; align-items: flex-end; padding: 10px 8px calc(10px + env(safe-area-inset-bottom)); background: rgba(30, 15, 40, 0.45); }
+.sp-gemcard { width: 100%; max-height: 78%; display: flex; flex-direction: column; padding: 10px 12px; gap: 6px; }
+.sp-gemcard .sp-head b { font-size: 19px; letter-spacing: 1px; }
+.sp-gemlist { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; overscroll-behavior: contain; }
+.sp-gem { --gc: #888; display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 12px; border: 2.5px solid var(--gc); background: #fffaf0; }
+.sp-gem.cur { background: #fff0c8; }
+.sp-gem-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sp-gem-t b { font-size: 14px; color: var(--gc); filter: brightness(0.75); }
+.sp-gem-t b em { font-style: normal; margin-left: 6px; color: #5a3418; font-size: 12px; }
+.sp-gem-t small { font-size: 11px; color: #5a3a20; font-weight: 700; }
+.sp-gem-b { display: flex; flex-direction: column; gap: 3px; align-items: stretch; }
+.sp-gem-b button { padding: 4px 10px; border-radius: 9px; border: 2px solid #f2d070; background: linear-gradient(#a060e0, #6a30b0); color: #fff8d0; font-weight: 900; font-size: 12px; }
+.sp-gem-b button.fuse { background: linear-gradient(#f6c860, #d08a10); color: #4a2a08; border-color: #8a5428; }
+.sp-gem-b span { font-size: 11px; color: #9a8a70; font-weight: 800; }
+.sp-gemfoot { display: flex; align-items: center; gap: 6px; }
+.sp-gemfoot .wm-test { color: #8a5a34; }
+.result-loot { max-height: 34vh; overflow-y: auto; }

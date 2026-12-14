@@ -1,6 +1,7 @@
 // 技能配置页：出战法轮、五行技能一览、境界与感悟、突破、测试工具
 import { SKILLS, SKILL_MAP, ELEMENTS, ELEM_ORDER, LEVEL_NAMES, XP_NEED, PAGE_NAME } from './skilldefs.js';
 import { skillIcon } from './icons.js';
+import { GEMS, GEM_MAX, GEM_LV_COLOR, SOCKET_NEED, gemIcon, gemName, rollGem } from './gems.js';
 
 const STAT_LABELS = [
   ['dmg', '伤害', (v) => Math.round(v)],
@@ -17,9 +18,11 @@ const STAT_LABELS = [
 ];
 
 export class SkillPage {
-  constructor(root, book) {
+  constructor(root, book, inv) {
     this.root = root;
     this.book = book;
+    this.inv = inv;
+    this.gemSel = null; // 正在操作的孔位
     this.style = 'female';
     this.tab = 'metal';
     this.sel = 'sword';
@@ -53,9 +56,10 @@ export class SkillPage {
     const a = b.dataset.act;
     const B = this.book;
     if (a === 'close') return this.close();
+    if (this.gemAct(a, b)) { this.render(); return; }
     if (a === 'slot') this.slot = +b.dataset.i;
     else if (a === 'tab') this.tab = b.dataset.e;
-    else if (a === 'skill') this.sel = b.dataset.id;
+    else if (a === 'skill') { this.sel = b.dataset.id; this.gemSel = null; }
     else if (a === 'equip') B.setSlot(this.style, this.slot, this.sel);
     else if (a === 'pick') B.pick(this.sel, +b.dataset.t, +b.dataset.o);
     else if (a === 'break') B.breakthrough(this.sel);
@@ -65,6 +69,92 @@ export class SkillPage {
     else if (a === 'maxall') B.maxAll();
     else if (a === 'reset') B.reset();
     this.render();
+  }
+
+  // ---------------- 灵石 ----------------
+  /** 行囊中的灵石，按种类 + 品级分组 */
+  gemGroups() {
+    const map = new Map();
+    for (const it of this.inv?.list('gem') || []) {
+      const k = it.gem + ':' + it.lv;
+      if (!map.has(k)) map.set(k, { gem: it.gem, lv: it.lv, items: [] });
+      map.get(k).items.push(it);
+    }
+    return [...map.values()].sort((a, b) => b.lv - a.lv || a.gem.localeCompare(b.gem));
+  }
+  fuse(gem, lv) {
+    const items = this.inv.list('gem').filter((g) => g.gem === gem && g.lv === lv).slice(0, 3);
+    if (items.length < 3 || lv >= GEM_MAX) return false;
+    for (const it of items) this.inv.remove(it.uid);
+    this.inv.add({ kind: 'gem', gem, lv: lv + 1 });
+    return true;
+  }
+  gemAct(a, b) {
+    const B = this.book, id = this.sel;
+    switch (a) {
+      case 'sock': this.gemSel = +b.dataset.i; return true;
+      case 'gclose': this.gemSel = null; return true;
+      case 'gput': {
+        const [gem, lv] = b.dataset.k.split(':');
+        const it = this.inv.list('gem').find((g) => g.gem === gem && g.lv === +lv);
+        if (!it || !B.canSocket(id, this.gemSel, it)) return true;
+        this.inv.remove(it.uid);
+        const old = B.socket(id, this.gemSel, it);
+        if (old) this.inv.add({ kind: 'gem', ...old });
+        this.gemSel = null;
+        return true;
+      }
+      case 'gtake': {
+        const old = B.unsocket(id, +b.dataset.i);
+        if (old) this.inv.add({ kind: 'gem', ...old });
+        return true;
+      }
+      case 'gfuse': { const [gem, lv] = b.dataset.k.split(':'); this.fuse(gem, +lv); return true; }
+      case 'gfuseall': {
+        let again = true;
+        while (again) { again = false; for (const g of this.gemGroups()) if (g.items.length >= 3 && g.lv < GEM_MAX && this.fuse(g.gem, g.lv)) again = true; }
+        return true;
+      }
+      case 'gtest': for (let i = 0; i < 10; i++) this.inv.add(rollGem(1 + Math.floor(Math.random() * 3))); return true;
+      default: return false;
+    }
+  }
+
+  socketsHtml(def) {
+    const B = this.book;
+    const n = B.socketCount(def.id);
+    const s = B.sockets(def.id);
+    const cells = [0, 1, 2].map((i) => {
+      const g = s[i];
+      if (i >= n) {
+        return `<div class="sp-sock locked">${g ? `${gemIcon(g, 30)}<span><b>${gemName(g)}</b><small>境界不足，未生效</small></span><button class="sp-gx" data-act="gtake" data-i="${i}">取下</button>` : `<i class="sp-lock">🔒</i><span><small>${SOCKET_NEED[i]}开启</small></span>`}</div>`;
+      }
+      return g
+        ? `<button class="sp-sock on" data-act="sock" data-i="${i}" style="--gc:${GEM_LV_COLOR[g.lv - 1]}">${gemIcon(g, 34)}<span><b>${gemName(g)}</b><small>${GEMS[g.gem].desc(g.lv)}</small></span></button>`
+        : `<button class="sp-sock empty" data-act="sock" data-i="${i}"><i>＋</i><span><small>空孔 · 点击镶嵌灵石</small></span></button>`;
+    }).join('');
+    return `<div class="sp-sec">灵石镶嵌 <small>只作用于本技能 · 同种灵石每技能限一颗</small></div><div class="sp-socks">${cells}</div>`;
+  }
+
+  gemSheetHtml(def) {
+    const B = this.book;
+    const i = this.gemSel;
+    const cur = B.sockets(def.id)[i];
+    const groups = this.gemGroups();
+    const list = groups.map((g) => {
+      const k = `${g.gem}:${g.lv}`;
+      const ok = B.canSocket(def.id, i, g);
+      return `<div class="sp-gem" style="--gc:${GEM_LV_COLOR[g.lv - 1]}">${gemIcon(g, 40)}
+        <div class="sp-gem-t"><b>${gemName(g)}<em>×${g.items.length}</em></b><small>${GEMS[g.gem].tag} · ${GEMS[g.gem].desc(g.lv)}</small></div>
+        <div class="sp-gem-b">${ok ? `<button data-act="gput" data-k="${k}">镶嵌</button>` : '<span>已镶同类</span>'}
+        ${g.items.length >= 3 && g.lv < GEM_MAX ? `<button class="fuse" data-act="gfuse" data-k="${k}">3合1</button>` : ''}</div></div>`;
+    }).join('');
+    return `<div class="sp-gemsheet"><div class="sp-gemcard panel">
+      <div class="sp-head"><b>镶嵌 · ${def.name} 第 ${i + 1} 孔</b><button class="sp-x" data-act="gclose">✕</button></div>
+      ${cur ? `<div class="sp-gem cur" style="--gc:${GEM_LV_COLOR[cur.lv - 1]}">${gemIcon(cur, 40)}<div class="sp-gem-t"><b>当前：${gemName(cur)}</b><small>${GEMS[cur.gem].desc(cur.lv)}</small></div><div class="sp-gem-b"><button data-act="gtake" data-i="${i}">取下</button></div></div>` : ''}
+      <div class="sp-gemlist">${list || '<div class="eg-empty">行囊里没有灵石。<br>第三章起的首领与幻境会掉落灵石。</div>'}</div>
+      <div class="sp-gemfoot"><button class="btn-sub small" data-act="gfuseall">一键合成</button><span class="wm-test">测试</span><button class="wm-tb" data-act="gtest">+10 灵石</button></div>
+    </div></div>`;
   }
 
   render() {
@@ -130,6 +220,7 @@ export class SkillPage {
         </div>
         <div class="sp-desc">${def.desc}</div>
         <div class="sp-stats">${stats}</div>
+        ${this.socketsHtml(def)}
         ${tierRows}${breakRow}
       </div>
       <div class="sp-test">
@@ -140,6 +231,6 @@ export class SkillPage {
         <button data-act="maxall">全部通神</button>
         <button data-act="reset">重置修为</button>
       </div>
-    </div>`;
+    </div>${this.gemSel != null ? this.gemSheetHtml(def) : ''}`;
   }
 }

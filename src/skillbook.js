@@ -1,12 +1,13 @@
 // 技能成长：熟练度、境界、感悟选择、突破、出战配置。保存在本机 localStorage。
 import { SKILLS, SKILL_MAP, XP_NEED, LEVEL_NAMES, DEFAULT_LOADOUT } from './skilldefs.js';
+import { applyGems, socketCount } from './gems.js';
 
 const KEY = 'ssfml.skills.v1';
 const SLOTS = 4;
 
 export class SkillBook {
   constructor() {
-    this.state = { xp: {}, picks: {}, broken: {}, pages: 0, fast: true, loadout: { ...DEFAULT_LOADOUT } };
+    this.state = { xp: {}, picks: {}, broken: {}, pages: 0, fast: true, loadout: { ...DEFAULT_LOADOUT }, gems: {} };
     try {
       const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
       if (saved) Object.assign(this.state, saved);
@@ -98,6 +99,7 @@ export class SkillBook {
     });
     if (lv >= 6 && picks[4] != null) opts.push(def.breaks[picks[4]]);
     for (const opt of opts) applyMods(p, opt.mods);
+    applyGems(p, this.sockets(id).slice(0, socketCount(lv)));
     p.n = Math.round(p.n || 0) || p.n;
     p.level = lv;
     return p;
@@ -117,6 +119,35 @@ export class SkillBook {
     ids[slot] = id;
     this.state.loadout[style] = ids;
     this.save();
+  }
+
+  // ---------- 灵石镶嵌 ----------
+  /** 三个孔位（null 为空）；孔数由境界决定：socketCount(level) */
+  sockets(id) {
+    if (!this.state.gems) this.state.gems = {};
+    if (!this.state.gems[id]) this.state.gems[id] = [null, null, null];
+    return this.state.gems[id];
+  }
+  socketCount(id) { return socketCount(this.level(id)); }
+  /** 同一技能同种灵石只能镶一颗 */
+  canSocket(id, i, gem) {
+    if (i >= this.socketCount(id)) return false;
+    return !this.sockets(id).some((g, j) => g && j !== i && g.gem === gem.gem);
+  }
+  socket(id, i, gem) {
+    if (!this.canSocket(id, i, gem)) return null;
+    const s = this.sockets(id);
+    const old = s[i];
+    s[i] = { gem: gem.gem, lv: gem.lv };
+    this.save();
+    return old;
+  }
+  unsocket(id, i) {
+    const s = this.sockets(id);
+    const old = s[i];
+    s[i] = null;
+    this.save();
+    return old;
   }
 
   // ---------- 测试工具 ----------

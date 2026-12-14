@@ -18,6 +18,7 @@ import { riftFx, riftChapter, riftLoot, storyDrop, rollMap, mapName, rarityOf, A
 import { BagView, endgameArt } from './endgame.js';
 import { Equipment, rollEquip, storyEquipDrop, riftEquipDrops, itemName, quality } from './equipment.js';
 import { EquipPage } from './equippage.js';
+import { rollGem, gemName, GEM_LV_COLOR } from './gems.js';
 import { SET_IDS, SLOTS, MAT_NAME } from './equipdefs.js';
 import { WorldMap } from './mapview.js';
 import { Talents } from './talents.js';
@@ -402,6 +403,11 @@ monsters.on('kill', (m) => {
       if (drop) gainMap(drop);
       const gear = storyEquipDrop(ch.no, !!m.spec?.mini);
       if (gear) setTimeout(() => gainEquip(gear), drop ? 1400 : 0);
+      // 第三章起首领掉落灵石
+      if (ch.no >= 3 && Math.random() < (m.spec?.mini ? 0.25 : 0.6)) {
+        const g = rollGem(1 + (ch.no >= 7 && Math.random() < 0.3 ? 1 : 0));
+        setTimeout(() => gainGem(g), ((drop ? 1 : 0) + (gear ? 1 : 0)) * 1400);
+      }
     }
     hud.showBoss(false);
     hud.showCharge(false);
@@ -621,6 +627,7 @@ function showResult(win, loot) {
       <div>心法残页 ×${loot.pages}</div>
       ${loot.maps.map((m) => { const r = rarityOf(m.affixes.length); return `<div class="rl-map"><i style="background:${r.color}">${r.name}</i>${mapName(m)} Lv${m.lv} · ${m.affixes.length} 词缀</div>`; }).join('')}
       ${(loot.gear || []).map((g) => { const q = quality(g); return `<div class="rl-map"><i style="background:${q.color}">${q.name}</i>${itemName(g)} · Lv${g.lv}</div>`; }).join('')}
+      ${(loot.gems || []).map((g) => `<div class="rl-map"><i style="background:${GEM_LV_COLOR[g.lv - 1]}">灵石</i>${gemName(g)}</div>`).join('')}
       ${loot.lost ? `<div>行囊已满，${loot.lost} 件物品散失</div>` : ''}`;
   } else if (rift) lootEl.innerHTML = '<div class="rl-mul">幻境崩散，地图已损毁</div>';
   const retry = document.getElementById('btn-retry');
@@ -647,6 +654,13 @@ function gainEquip(it) {
   dropEl.classList.remove('show'); void dropEl.offsetWidth; dropEl.classList.add('show');
 }
 
+function gainGem(g) {
+  const ok = inv.add(g);
+  dropEl.textContent = ok ? `掉落灵石：${gemName(g)}` : '行囊已满，灵石散失';
+  dropEl.style.borderColor = GEM_LV_COLOR[g.lv - 1];
+  dropEl.classList.remove('show'); void dropEl.offsetWidth; dropEl.classList.add('show');
+}
+
 /** 破除幻境：结算奖励 */
 function riftWin(map) {
   const loot = riftLoot(map);
@@ -658,6 +672,10 @@ function riftWin(map) {
   const bad = map.affixes.filter((a) => AFFIXES[a].bad).length;
   loot.gear = riftEquipDrops(map.lv, loot.mul, bad);
   for (const g of loot.gear) if (!inv.add(g)) loot.lost++;
+  const ng = 1 + Math.floor((loot.mul - 1) * 1.5 + Math.random());
+  loot.gems = [];
+  for (let i = 0; i < ng; i++) loot.gems.push(rollGem(1 + (map.lv >= 4 ? 1 : 0) + (map.lv >= 10 ? 1 : 0) + (Math.random() < 0.15 ? 1 : 0)));
+  for (const g of loot.gems) if (!inv.add(g)) loot.lost++;
   setTimeout(() => showResult(true, loot), 600);
 }
 
@@ -705,7 +723,7 @@ const enterRift = (it) => {
   initAudio();
   startGame(riftChapter(it));
 };
-const bagExtra = () => ` · 装备 <b>${inv.list('equip').length}</b> · ${MAT_NAME} <b>${equip.mats}</b>`;
+const bagExtra = () => ` · 装备 <b>${inv.list('equip').length}</b> · 灵石 <b>${inv.list('gem').length}</b> · ${MAT_NAME} <b>${equip.mats}</b>`;
 const egBag = new BagView(egEl, inv, { canEnter: () => true, onEnter: enterRift, pages: () => book.state.pages, extra: bagExtra });
 const bagView = new BagView(bagEl, inv, { canEnter: endgameOpen, onEnter: enterRift, pages: () => book.state.pages, extra: bagExtra });
 function openEndgame(msg) {
@@ -802,7 +820,7 @@ const equipPage = new EquipPage(document.getElementById('equippage'), equip, {
 document.getElementById('btn-equip').addEventListener('click', () => equipPage.open());
 document.getElementById('btn-equip-game').addEventListener('click', () => { settingsEl.classList.add('hidden'); equipFromGame = true; equipPage.open(); });
 
-const skillPage = new SkillPage(document.getElementById('skillpage'), book);
+const skillPage = new SkillPage(document.getElementById('skillpage'), book, inv);
 let pageFromGame = false;
 skillPage.onClose = () => {
   skills.refresh();
