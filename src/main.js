@@ -18,6 +18,7 @@ import { riftFx, riftChapter, riftLoot, storyDrop, rollMap, mapName, rarityOf, A
 import { BagView, endgameArt } from './endgame.js';
 import { Equipment, rollEquip, storyEquipDrop, riftEquipDrops, itemName, quality } from './equipment.js';
 import { EquipPage } from './equippage.js';
+import { TowerView, TowerProgress, towerChapter, towerLoot } from './tower.js';
 import { rollGem, gemName, GEM_LV_COLOR } from './gems.js';
 import { SET_IDS, SLOTS, MAT_NAME } from './equipdefs.js';
 import { WorldMap } from './mapview.js';
@@ -540,6 +541,7 @@ const campaign = new Campaign({
     G.state = 'over';
     world.setPace(0.3);
     allies.clear();
+    if (ch.tower) { towerWin(ch.tower); return; }
     if (ch.rift) { riftWin(ch.rift); return; }
     talents.addXp(heroStyle, 30);
     const key = `${ch.no}-${ch.sectionIndex}`;
@@ -594,8 +596,8 @@ function startGame(ch) {
   hud.showBoss(false);
   hud.showCharge(false);
   hud.setBoss(1, 1);
-  hud.setWave(ch.rift ? `幻境 Lv${ch.rift.lv}` : `第${CN_NUM[ch.no]}章`, ch.sectionTitle || ch.name, '');
-  for (const id of ['screen-start', 'screen-result', 'worldmap', 'reward', 'endgame', 'bag']) document.getElementById(id).classList.add('hidden');
+  hud.setWave(ch.tower ? '镇妖塔' : ch.rift ? `幻境 Lv${ch.rift.lv}` : `第${CN_NUM[ch.no]}章`, ch.sectionTitle || ch.name, '');
+  for (const id of ['screen-start', 'screen-result', 'worldmap', 'reward', 'endgame', 'bag', 'tower']) document.getElementById(id).classList.add('hidden');
   campaign.start(ch);
 }
 
@@ -612,28 +614,36 @@ function showResult(win, loot) {
   el.classList.remove('hidden');
   el.querySelector('.result').classList.toggle('win', win);
   const ch = G.chapter;
-  const rift = ch?.rift;
-  document.getElementById('result-title').textContent = win ? '幻境破除' : rift ? '迷失幻境' : (heroStyle === 'male' ? '剑客力竭' : '剑仙力竭');
-  document.getElementById('result-sub').textContent = win ? `${mapName(rift)} Lv${rift.lv}` : `止步于 ${campaign.label} · ${campaign.section}`;
+  const tower = ch?.tower;
+  const rift = !tower && ch?.rift;
+  document.getElementById('result-title').textContent = tower ? (win ? '破层而上' : '止步镇妖塔')
+    : win ? '幻境破除' : rift ? '迷失幻境' : (heroStyle === 'male' ? '剑客力竭' : '剑仙力竭');
+  document.getElementById('result-sub').textContent = tower ? `镇妖塔 · 第 ${tower} 层${win && loot?.first ? ' · 首通' : ''}`
+    : win ? `${mapName(ch.rift)} Lv${ch.rift.lv}` : `止步于 ${campaign.label} · ${campaign.section}`;
   const t = Math.floor(G.time);
   document.getElementById('result-stats').innerHTML =
     `斩妖：${G.kills}<br>用时：${Math.floor(t / 60)}分${t % 60}秒<br>剩余气血：${Math.max(0, Math.ceil(G.hp))}/${G.maxHp}`;
   const lootEl = document.getElementById('result-loot');
   lootEl.classList.toggle('hidden', !loot && !rift);
-  if (loot) {
+  const items = (L) => `${(L.maps || []).map((m) => { const r = rarityOf(m.affixes.length); return `<div class="rl-map"><i style="background:${r.color}">${r.name}</i>${mapName(m)} Lv${m.lv} · ${m.affixes.length} 词缀</div>`; }).join('')}
+      ${(L.gear || []).map((g) => { const q = quality(g); return `<div class="rl-map"><i style="background:${q.color}">${q.name}</i>${itemName(g)} · Lv${g.lv}</div>`; }).join('')}
+      ${(L.gems || []).map((g) => `<div class="rl-map"><i style="background:${GEM_LV_COLOR[g.lv - 1]}">灵石</i>${gemName(g)}</div>`).join('')}
+      ${L.lost ? `<div>行囊已满，${L.lost} 件物品散失</div>` : ''}`;
+  if (loot && tower) {
+    lootEl.innerHTML = `<div class="rl-mul">${loot.first ? '首通奖励' : '重复挑战奖励'}</div>
+      <div>修为 +${loot.xp}${talents.state.fast ? '（×10 测试加速）' : ''}</div>
+      <div>${MAT_NAME} +${loot.mats}</div>${items(loot)}`;
+  } else if (loot) {
     lootEl.innerHTML = `<div class="rl-mul">奖励倍率 ×${loot.mul.toFixed(2)}</div>
       <div>修为 +${loot.xp}${talents.state.fast ? '（×10 测试加速）' : ''}</div>
       <div>出战法术熟练度 各 +${loot.skillXp}</div>
-      <div>心法残页 ×${loot.pages}</div>
-      ${loot.maps.map((m) => { const r = rarityOf(m.affixes.length); return `<div class="rl-map"><i style="background:${r.color}">${r.name}</i>${mapName(m)} Lv${m.lv} · ${m.affixes.length} 词缀</div>`; }).join('')}
-      ${(loot.gear || []).map((g) => { const q = quality(g); return `<div class="rl-map"><i style="background:${q.color}">${q.name}</i>${itemName(g)} · Lv${g.lv}</div>`; }).join('')}
-      ${(loot.gems || []).map((g) => `<div class="rl-map"><i style="background:${GEM_LV_COLOR[g.lv - 1]}">灵石</i>${gemName(g)}</div>`).join('')}
-      ${loot.lost ? `<div>行囊已满，${loot.lost} 件物品散失</div>` : ''}`;
+      <div>心法残页 ×${loot.pages}</div>${items(loot)}`;
   } else if (rift) lootEl.innerHTML = '<div class="rl-mul">幻境崩散，地图已损毁</div>';
   const retry = document.getElementById('btn-retry');
   retry.classList.toggle('hidden', !!rift);
-  retry.onclick = () => startGame(ch);
-  document.getElementById('btn-chapters').textContent = rift ? '返回太虚幻海' : '返回章节';
+  retry.textContent = tower && win ? `挑战第 ${tower + 1} 层` : '再战一次';
+  retry.onclick = () => (tower && win ? startTower(tower + 1) : startGame(ch));
+  document.getElementById('btn-chapters').textContent = tower ? '返回镇妖塔' : rift ? '返回太虚幻海' : '返回章节';
 }
 
 /** 获得一张幻境地图（主线掉落） */
@@ -659,6 +669,18 @@ function gainGem(g) {
   dropEl.textContent = ok ? `掉落灵石：${gemName(g)}` : '行囊已满，灵石散失';
   dropEl.style.borderColor = GEM_LV_COLOR[g.lv - 1];
   dropEl.classList.remove('show'); void dropEl.offsetWidth; dropEl.classList.add('show');
+}
+
+/** 镇妖塔：通关结算 */
+function towerWin(f) {
+  const first = towerProg.clear(f);
+  const loot = towerLoot(f, first);
+  loot.first = first;
+  talents.addXp(heroStyle, loot.xp);
+  equip.addMats(loot.mats);
+  loot.lost = 0;
+  for (const it of [...loot.gems, ...loot.gear, ...loot.maps]) if (!inv.add(it)) loot.lost++;
+  setTimeout(() => showResult(true, loot), 600);
 }
 
 /** 破除幻境：结算奖励 */
@@ -709,6 +731,7 @@ mapEl.querySelector('[data-act=endgame]').addEventListener('click', () => {
 });
 document.getElementById('btn-start').addEventListener('click', () => { initAudio(); openChapters(); });
 document.getElementById('btn-chapters').addEventListener('click', () => {
+  if (G.chapter?.tower) { document.getElementById('screen-result').classList.add('hidden'); G.state = 'title'; towerView.open(G.chapter.tower); return; }
   if (G.chapter?.rift) { document.getElementById('screen-result').classList.add('hidden'); openEndgame(); return; }
   openChapters(G.chapter?.no, G.chapter?.sectionIndex);
 });
@@ -726,6 +749,20 @@ const enterRift = (it) => {
 const bagExtra = () => ` · 装备 <b>${inv.list('equip').length}</b> · 灵石 <b>${inv.list('gem').length}</b> · ${MAT_NAME} <b>${equip.mats}</b>`;
 const egBag = new BagView(egEl, inv, { canEnter: () => true, onEnter: enterRift, pages: () => book.state.pages, extra: bagExtra });
 const bagView = new BagView(bagEl, inv, { canEnter: endgameOpen, onEnter: enterRift, pages: () => book.state.pages, extra: bagExtra });
+// 镇妖塔
+const towerProg = new TowerProgress();
+const towerView = new TowerView(document.getElementById('tower'), towerProg, {
+  onStart: (f) => startTower(f),
+  onBack: () => { towerView.close(); openEndgame(); },
+  test: (act) => { if (act === 't-up') towerProg.state.best += 10; if (act === 't-reset') towerProg.state.best = 0; towerProg.save(); },
+});
+function startTower(f) {
+  towerView.close();
+  initAudio();
+  startGame(towerChapter(f));
+}
+egEl.querySelector('[data-act=tower]').addEventListener('click', () => { egEl.classList.add('hidden'); towerView.open(); });
+
 function openEndgame(msg) {
   G.state = 'title';
   for (const id of ['screen-start', 'screen-result', 'worldmap']) document.getElementById(id).classList.add('hidden');
@@ -774,7 +811,7 @@ document.getElementById('btn-quit').addEventListener('click', () => {
   G.state = 'over';
   monsters.clear(); skills.clear(); dialog.clear(); allies.clear();
   hud.showBoss(false); hud.showCharge(false);
-  if (G.chapter?.rift) openEndgame();
+  if (G.chapter?.tower) { G.state = 'title'; towerView.open(G.chapter.tower); } else if (G.chapter?.rift) openEndgame();
   else openChapters(G.chapter?.no, G.chapter?.sectionIndex);
 });
 
@@ -959,6 +996,6 @@ frame();
 
 // 调试入口
 window.__game = {
-  renderer, book, skillPage, skillIcon, G, monsters, skills, campaign, dialog, allies, progress, CHAPTERS, inv, equip, equipPage, rollMap, riftChapter, openEndgame, startSection, worldMap, talents, talentPage,
+  renderer, book, skillPage, skillIcon, G, monsters, skills, campaign, dialog, allies, progress, CHAPTERS, inv, equip, equipPage, towerProg, towerView, startTower, rollMap, riftChapter, openEndgame, startSection, worldMap, talents, talentPage,
   get hero() { return hero; }, setHero, setTheme, get world() { return world; }, startGame, camera,
 };

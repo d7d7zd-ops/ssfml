@@ -115,9 +115,9 @@ export function endgameArt() {
     ${Array.from({ length: 26 }, (_, i) => `<circle class="eg-star" cx="${(i * 97) % 400}" cy="${(i * 53) % 140}" r="${1 + (i % 3) * 0.6}" fill="#fff8d0" style="animation-delay:${(i % 7) * 0.3}s"/>`).join('')}
     <path d="M0 250 Q50 230 100 248 T200 246 T300 244 T400 250 L400 300 L0 300 Z" fill="#fff" opacity=".85"/>
     <path d="M0 268 Q60 254 120 268 T240 266 T400 268 L400 300 L0 300 Z" fill="#f6e8f8"/>
-    ${isle(70, 150, 0.62, tower, '镇妖塔', 'lock')}
+    ${isle(70, 150, 0.62, tower, '镇妖塔', 'open', 'tower')}
     ${isle(330, 150, 0.62, heart, '心魔劫', 'lock')}
     ${isle(200, 140, 0.95, portal, '幻境', 'open', 'rift')}
-    <text class="eg-soon" x="70" y="226" text-anchor="middle">未开放</text><text class="eg-soon" x="330" y="226" text-anchor="middle">未开放</text>
+    <text class="eg-soon" x="330" y="226" text-anchor="middle">未开放</text>
   </svg>`;
 }

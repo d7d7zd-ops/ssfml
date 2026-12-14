@@ -103,7 +103,7 @@ export function riftMods(m) {
   };
 }
 /** 首领气血：按幻境等级换算到统一强度，不论原本出自哪一章 */
-function bossMods(m, id) {
+export function bossMods(m, id) {
   const f = riftFx(m);
   const spec = BOSSES[id];
   const target = (spec.mini ? 4800 : 15000) * (1 + (m.lv - 1) * 0.22) * (1 + f.bossHp);

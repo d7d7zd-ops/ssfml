@@ -19,7 +19,7 @@ export class Campaign {
 
   get label() {
     if (!this.ch) return '';
-    return this.ch.rift ? `幻境 Lv${this.ch.rift.lv}` : `第${CN_NUM[this.ch.no]}章`;
+    return this.ch.tower ? `镇妖塔 第${this.ch.tower}层` : this.ch.rift ? `幻境 Lv${this.ch.rift.lv}` : `第${CN_NUM[this.ch.no]}章`;
   }
 
   /** 难度：章节越后魔怪越强 */
