@@ -118,6 +118,46 @@ const M = {
   bundle: 0x5f7590,
 };
 
+/** 换装时法袍的主色 / 镶边对应的原色 */
+const ROBE_ROLES = {
+  female: { main: [0xf8f5ee, 0xe4edf5, 0xe8f4ff], trim: [0x3f8fd6, 0x2a5d9e, 0x7cc8f0, 0xa8def7] },
+  male: { main: [0xd2bb8c, 0xa88c5e, 0x8c7150, 0xe6d9b8], trim: [0xc8452f, 0x6b5a48] },
+  taoist: { main: [0x2e3a6e, 0x24305a], trim: [0xb0302a, 0xf2d27a] },
+};
+
+/** 头冠：ring 玉冠 / tall 紫金冠 / feather 凤翎冠 / lotus 青莲冠 */
+function makeCrown(L) {
+  const g = new THREE.Group();
+  const gold = toon(L.c, { emissive: L.c, emissiveIntensity: 0.15 });
+  part(new THREE.CylinderGeometry(0.2, 0.23, 0.17, 16), gold, { parent: g, outline: 0.02 });
+  part(new THREE.TorusGeometry(0.215, 0.025, 6, 20), L.gem, { parent: g, pos: [0, -0.07, 0], rot: [Math.PI / 2, 0, 0], outline: false });
+  part(new THREE.SphereGeometry(0.06, 10, 8), toon(L.gem, { emissive: L.gem, emissiveIntensity: 0.4 }), { parent: g, pos: [0, 0.02, -0.22], outline: 0.012 });
+  if (L.type === 'ring') {
+    part(new THREE.CylinderGeometry(0.025, 0.025, 0.7, 6), L.gem, { parent: g, pos: [0, 0.06, 0.02], rot: [0, 0, Math.PI / 2], outline: 0.012 });
+  } else if (L.type === 'tall') {
+    for (const a of [-0.9, 0, 0.9]) {
+      const pr = part(new THREE.ConeGeometry(0.06, 0.3, 6), gold, { parent: g, pos: [Math.sin(a) * 0.17, 0.2, -Math.cos(a) * 0.17], rot: [-Math.cos(a) * 0.35, 0, -Math.sin(a) * 0.35], outline: 0.015 });
+      part(new THREE.SphereGeometry(0.035, 8, 6), L.gem, { parent: pr, pos: [0, 0.16, 0], outline: false });
+    }
+  } else if (L.type === 'feather') {
+    for (const sd of [-1, 1]) {
+      const f = new THREE.Group();
+      f.position.set(sd * 0.16, 0.05, 0.06);
+      f.rotation.set(0.7, 0, -sd * 0.5);
+      g.add(f);
+      part(new THREE.CapsuleGeometry(0.05, 0.6, 4, 8), L.f, { parent: f, pos: [0, 0.34, 0], scale: [1, 1, 0.45], outline: 0.012 });
+      part(new THREE.SphereGeometry(0.05, 8, 6), L.gem, { parent: f, pos: [0, 0.66, 0], outline: false });
+    }
+  } else if (L.type === 'lotus') {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      part(new THREE.SphereGeometry(0.1, 8, 6), L.c, { parent: g, pos: [Math.cos(a) * 0.17, 0.14, Math.sin(a) * 0.17], scale: [0.55, 1.5, 0.55], rot: [Math.sin(a) * 0.55, 0, -Math.cos(a) * 0.55], outline: 0.012 });
+    }
+    part(new THREE.SphereGeometry(0.07, 10, 8), toon(L.gem, { emissive: L.gem, emissiveIntensity: 0.4 }), { parent: g, pos: [0, 0.2, 0], outline: 0.012 });
+  }
+  return g;
+}
+
 /** 可选角色 */
 export const HEROES = {
   female: { name: '剑仙 · 凌云', short: '凌', desc: '白衣御剑，剑心通明', color: '#3f8fd6' },
@@ -218,13 +258,76 @@ export class Hero {
     this.shadow.scale.set(0.8, 1.4, 1);
     this.root.add(this.shadow);
 
-    this.mats = collectToonMats(this.root);
-    this.mats.forEach((m) => { m.userData.baseEmissive = m.emissive.clone(); m.userData.baseEI = m.emissiveIntensity; });
+    // 记录原色，换装时可还原
+    this.root.traverse((o) => { const m = o.material; if (m && m.color && !m.isShaderMaterial) m.userData.orig = m.color.getHex(); });
+    this.defLook = { ring: this.haloRing.material.color.getHex(), glow: this.swordGlow.material.color.getHex() };
+    this.collectMats();
     this.handWorld = new THREE.Vector3();
   }
 
+  collectMats() {
+    this.mats = collectToonMats(this.root);
+    this.mats.forEach((m) => { if (!m.userData.baseEmissive) { m.userData.baseEmissive = m.emissive.clone(); m.userData.baseEI = m.emissiveIntensity; } });
+  }
+
+  /**
+   * 装备外观：兵器（坐骑剑、背后剑阵与光晕颜色）、头冠、法袍配色
+   * @param {{weapon?:object, crown?:object, robe?:object}} looks 为空则还原
+   */
+  applyLook(looks = {}) {
+    // ---- 法袍：按原色分主色 / 镶边重新着色，保留明暗关系 ----
+    const roles = ROBE_ROLES[this.style];
+    const ref = new THREE.Color(roles.main[0]);
+    const lum = (c) => c.r * 0.3 + c.g * 0.59 + c.b * 0.11;
+    const tmp = new THREE.Color();
+    this.root.traverse((o) => {
+      const m = o.material;
+      if (!m || m.userData.orig === undefined || m.userData.equip) return;
+      m.color.setHex(m.userData.orig);
+      const R = looks.robe;
+      if (!R) return;
+      const orig = m.userData.orig;
+      if (roles.main.includes(orig)) {
+        const k = lum(tmp.setHex(orig)) / Math.max(0.05, lum(ref));
+        m.color.setHex(R.main).multiplyScalar(Math.min(1.25, k));
+        m.color.r = Math.min(1, m.color.r); m.color.g = Math.min(1, m.color.g); m.color.b = Math.min(1, m.color.b);
+      } else if (roles.trim.includes(orig)) m.color.setHex(orig === roles.trim[0] ? R.trim : tmp.setHex(R.trim).multiplyScalar(0.75).getHex());
+    });
+    // ---- 兵器 ----
+    const W = looks.weapon;
+    const glowCol = W ? W.glow : null;
+    this.haloRing.material.color.setHex(glowCol ?? this.defLook.ring);
+    this.swordGlow.material.color.setHex(glowCol ?? this.defLook.glow);
+    if (this.style !== 'taoist') {
+      const cols = W || this.defSwordCols;
+      const old = this.rideSword;
+      const sw = makeSword(1.15, W ? W.glow : this.defSwordGlow, cols);
+      sw.position.copy(old.position); sw.rotation.copy(old.rotation);
+      old.parent.add(sw); old.parent.remove(old);
+      this.rideSword = sw;
+      for (const pv of this.haloSwords) {
+        const o = pv.children[0];
+        const n = makeSword(0.3, W ? W.glow : 0x5fd0ff, W || undefined);
+        n.position.copy(o.position);
+        pv.remove(o); pv.add(n);
+      }
+    }
+    // ---- 头冠 ----
+    if (this.crown) { this.crown.parent.remove(this.crown); this.crown = null; }
+    if (looks.crown) {
+      const c = makeCrown(looks.crown);
+      if (this.style === 'male') { c.position.set(0, 0.42, 0); c.scale.setScalar(0.75); this.hat.add(c); }
+      else { c.position.set(0, 1.07, 0.07); this.head.add(c); }
+      c.traverse((o) => { if (o.material && !o.material.isShaderMaterial) o.material.userData.equip = true; });
+      this.crown = c;
+    }
+    this.collectMats();
+  }
+
   buildSword(swordCol, glowCol = 0x6fd4ff) {
-    const sword = makeSword(1.15, swordCol ? 0x4a8a7a : 0x3aa8e0, swordCol);
+    this.defSwordCols = swordCol;
+    this.defSwordGlow = swordCol ? 0x4a8a7a : 0x3aa8e0;
+    const sword = makeSword(1.15, this.defSwordGlow, swordCol);
     sword.rotation.x = -Math.PI / 2; // 剑尖朝前（-z）
     sword.position.set(0, -0.06, 1.0);
     this.bob.add(sword);

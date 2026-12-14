@@ -79,7 +79,7 @@ export class BagView {
     const list = this.root.querySelector('.eg-list');
     list.innerHTML = maps.length ? maps.map(mapCard).join('')
       : '<div class="eg-empty">行囊里还没有幻境地图。<br>第五章起的首领有几率掉落，章末首领必掉。</div>';
-    this.root.querySelector('.eg-count').innerHTML = `幻境地图 <b>${maps.length}</b> · 心法残页 <b>${this.opts.pages()}</b> · 容量 ${this.inv.items.length}/${BAG_CAP}`;
+    this.root.querySelector('.eg-count').innerHTML = `幻境地图 <b>${maps.length}</b> · 心法残页 <b>${this.opts.pages()}</b>${this.opts.extra?.() || ''} · 容量 ${this.inv.items.length}/${BAG_CAP}`;
     this.root.querySelectorAll('[data-sort]').forEach((b) => b.classList.toggle('on', b.dataset.sort === this.sort));
   }
   openSheet(uid) {

@@ -14,8 +14,11 @@ import { SkillWheel, HUD } from './ui.js';
 import { initAudio, play as sfx, setSound } from './sfx.js';
 import { CHAPTERS, SPEAKERS, sectionsOf } from './story.js';
 import { Inventory } from './items.js';
-import { riftFx, riftChapter, riftLoot, storyDrop, rollMap, mapName, rarityOf } from './rift.js';
+import { riftFx, riftChapter, riftLoot, storyDrop, rollMap, mapName, rarityOf, AFFIXES } from './rift.js';
 import { BagView, endgameArt } from './endgame.js';
+import { Equipment, rollEquip, storyEquipDrop, riftEquipDrops, itemName, quality } from './equipment.js';
+import { EquipPage } from './equippage.js';
+import { SET_IDS, SLOTS, MAT_NAME } from './equipdefs.js';
 import { WorldMap } from './mapview.js';
 import { Talents } from './talents.js';
 import { TalentPage } from './talentpage.js';
@@ -42,8 +45,16 @@ const saveProgress = () => { try { localStorage.setItem(PROGRESS_KEY, JSON.strin
 const clearedCount = () => progress.cleared.length;
 const talents = new Talents();
 let heroStyle = 'female';
-const TS = () => talents.stats(heroStyle);
+// 天赋 + 装备属性（按帧调用，结果缓存，变动时清除）
+let tsCache = null;
+const TS = () => {
+  if (tsCache) return tsCache;
+  const o = { ...talents.stats(heroStyle) };
+  for (const [k, v] of Object.entries(equip.stats(heroStyle))) o[k] = (o[k] || 0) + v;
+  return (tsCache = o);
+};
 const inv = new Inventory();
+const equip = new Equipment(inv);
 /** 当前幻境词缀效果（不在幻境中则全为 0） */
 const RX = () => riftFx(G.chapter?.rift);
 const maxHp = (rx = RX()) => { const t = TS(); return Math.round((120 + 10 * clearedCount() + (t.hp || 0)) * (1 + (t.hpPct || 0)) * (1 + rx.maxHp)); };
@@ -118,6 +129,7 @@ talents.onLevel = (style, lv) => {
 };
 /** 天赋生效：法术、魔怪易伤、气血上限 */
 function applyTalents() {
+  tsCache = null;
   const t = TS();
   skills.setTalents(t);
   monsters.stunVuln = t.stunVuln || 0;
@@ -141,9 +153,11 @@ let wheel = null;
 function setHero(style) {
   if (hero) scene.remove(hero.root);
   heroStyle = style;
+  tsCache = null;
   hero = new Hero(style);
   hero.root.position.set(0, 0, HERO_Z);
   hero.root.scale.setScalar(1.15);
+  hero.applyLook(equip.looks(style));
   scene.add(hero.root);
   hero.shadow.visible = !world.flying;
   skills.setHero(hero);
@@ -386,6 +400,8 @@ monsters.on('kill', (m) => {
     if (G.state === 'play' && ch && !ch.rift) {
       const drop = storyDrop(ch.no, !!m.spec?.mini);
       if (drop) gainMap(drop);
+      const gear = storyEquipDrop(ch.no, !!m.spec?.mini);
+      if (gear) setTimeout(() => gainEquip(gear), drop ? 1400 : 0);
     }
     hud.showBoss(false);
     hud.showCharge(false);
@@ -604,7 +620,8 @@ function showResult(win, loot) {
       <div>出战法术熟练度 各 +${loot.skillXp}</div>
       <div>心法残页 ×${loot.pages}</div>
       ${loot.maps.map((m) => { const r = rarityOf(m.affixes.length); return `<div class="rl-map"><i style="background:${r.color}">${r.name}</i>${mapName(m)} Lv${m.lv} · ${m.affixes.length} 词缀</div>`; }).join('')}
-      ${loot.lost ? `<div>行囊已满，${loot.lost} 张地图散失</div>` : ''}`;
+      ${(loot.gear || []).map((g) => { const q = quality(g); return `<div class="rl-map"><i style="background:${q.color}">${q.name}</i>${itemName(g)} · Lv${g.lv}</div>`; }).join('')}
+      ${loot.lost ? `<div>行囊已满，${loot.lost} 件物品散失</div>` : ''}`;
   } else if (rift) lootEl.innerHTML = '<div class="rl-mul">幻境崩散，地图已损毁</div>';
   const retry = document.getElementById('btn-retry');
   retry.classList.toggle('hidden', !!rift);
@@ -622,6 +639,14 @@ function gainMap(m) {
   dropEl.classList.remove('show'); void dropEl.offsetWidth; dropEl.classList.add('show');
 }
 
+function gainEquip(it) {
+  const ok = inv.add(it);
+  const q = quality(it);
+  dropEl.textContent = ok ? `掉落装备：${itemName(it)}（${q.name}）` : '行囊已满，装备散失';
+  dropEl.style.borderColor = q.color;
+  dropEl.classList.remove('show'); void dropEl.offsetWidth; dropEl.classList.add('show');
+}
+
 /** 破除幻境：结算奖励 */
 function riftWin(map) {
   const loot = riftLoot(map);
@@ -630,6 +655,9 @@ function riftWin(map) {
   book.addPages(loot.pages);
   loot.lost = 0;
   for (const m of loot.maps) if (!inv.add(m)) loot.lost++;
+  const bad = map.affixes.filter((a) => AFFIXES[a].bad).length;
+  loot.gear = riftEquipDrops(map.lv, loot.mul, bad);
+  for (const g of loot.gear) if (!inv.add(g)) loot.lost++;
   setTimeout(() => showResult(true, loot), 600);
 }
 
@@ -677,8 +705,9 @@ const enterRift = (it) => {
   initAudio();
   startGame(riftChapter(it));
 };
-const egBag = new BagView(egEl, inv, { canEnter: () => true, onEnter: enterRift, pages: () => book.state.pages });
-const bagView = new BagView(bagEl, inv, { canEnter: endgameOpen, onEnter: enterRift, pages: () => book.state.pages });
+const bagExtra = () => ` · 装备 <b>${inv.list('equip').length}</b> · ${MAT_NAME} <b>${equip.mats}</b>`;
+const egBag = new BagView(egEl, inv, { canEnter: () => true, onEnter: enterRift, pages: () => book.state.pages, extra: bagExtra });
+const bagView = new BagView(bagEl, inv, { canEnter: endgameOpen, onEnter: enterRift, pages: () => book.state.pages, extra: bagExtra });
 function openEndgame(msg) {
   G.state = 'title';
   for (const id of ['screen-start', 'screen-result', 'worldmap']) document.getElementById(id).classList.add('hidden');
@@ -746,6 +775,32 @@ document.getElementById('btn-talents-game').addEventListener('click', () => {
   talentFromGame = true;
   talentPage.open(heroStyle);
 });
+
+// ---------------- 装备 ----------------
+equip.onChange = (style) => {
+  if (style !== heroStyle) return;
+  hero.applyLook(equip.looks(style));
+  applyTalents();
+};
+let equipFromGame = false;
+const equipPage = new EquipPage(document.getElementById('equippage'), equip, {
+  style: () => heroStyle,
+  heroName: () => HEROES[heroStyle].name,
+  onOpen: () => { G.showcase = true; app.classList.add('showcase'); },
+  onClose: () => {
+    G.showcase = false;
+    app.classList.remove('showcase');
+    applyTalents();
+    if (equipFromGame) { equipFromGame = false; settingsEl.classList.remove('hidden'); }
+  },
+  test: (act) => {
+    if (act === 't-gear') for (let i = 0; i < 10; i++) inv.add(rollEquip({ lv: 10 + Math.floor(Math.random() * 10), qw: [30, 35, 25, 10], setChance: 0.1 }));
+    if (act === 't-set') { const id = SET_IDS[Math.floor(Math.random() * SET_IDS.length)]; for (const s of SLOTS) inv.add(rollEquip({ lv: 15, slot: s.id, set: id })); }
+    if (act === 't-mat') equip.addMats(500);
+  },
+});
+document.getElementById('btn-equip').addEventListener('click', () => equipPage.open());
+document.getElementById('btn-equip-game').addEventListener('click', () => { settingsEl.classList.add('hidden'); equipFromGame = true; equipPage.open(); });
 
 const skillPage = new SkillPage(document.getElementById('skillpage'), book);
 let pageFromGame = false;
@@ -864,7 +919,15 @@ function frame() {
   updateHold(elapsed);
   wheel.updateCd(skills.cd, skills.cdMax, skills.locked);
 
-  if (VIEW) {
+  if (G.showcase) {
+    // 装备界面：镜头转到角色正面，缓慢摆动
+    const a = Math.sin(elapsed * 0.35) * 0.45 + (-0.5);
+    const hp = hero.root.position;
+    const cy = hero.bob.position.y * hero.root.scale.y + 2; // 角色身体中部
+    const D = 15;
+    camera.position.set(hp.x + Math.sin(a) * D, cy + 1, hp.z - Math.cos(a) * D);
+    camera.lookAt(hp.x, cy - (4.8), hp.z);
+  } else if (VIEW) {
     const a = elapsed * 0.4 + VIEW_ANG;
     camera.position.set(Math.sin(a) * 5.5, 3.2, HERO_Z + Math.cos(a) * 5.5);
     camera.lookAt(0, 2.0, HERO_Z);
@@ -878,6 +941,6 @@ frame();
 
 // 调试入口
 window.__game = {
-  renderer, book, skillPage, skillIcon, G, monsters, skills, campaign, dialog, allies, progress, CHAPTERS, inv, rollMap, riftChapter, openEndgame, startSection, worldMap, talents, talentPage,
+  renderer, book, skillPage, skillIcon, G, monsters, skills, campaign, dialog, allies, progress, CHAPTERS, inv, equip, equipPage, rollMap, riftChapter, openEndgame, startSection, worldMap, talents, talentPage,
   get hero() { return hero; }, setHero, setTheme, get world() { return world; }, startGame, camera,
 };

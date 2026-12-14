@@ -652,3 +652,85 @@ html, body {
 #droptoast.show { animation: toast 2.6s ease-out; }
 .eg-card.eg-hl { animation: eghl 0.5s ease-in-out 3; }
 @keyframes eghl { 50% { transform: scale(1.08); box-shadow: 0 0 0 4px #f2d070, 0 3px 0 #5a3418; } }
+
+/* ---------------- 装备 ---------------- */
+#equippage { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; pointer-events: none; }
+#equippage > * { pointer-events: auto; }
+.ep-head { flex: none; display: flex; align-items: center; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) 10px 8px; background: linear-gradient(#6a3a18, #8a5428); color: #fff3c0; box-shadow: 0 3px 8px rgba(0,0,0,.3); }
+.ep-head b { font-family: var(--kai); font-size: 22px; letter-spacing: 3px; margin-right: 8px; -webkit-text-stroke: 1px #3a1a0a; }
+.ep-hero { font-size: 12px; font-weight: 800; color: #ffe9a8; }
+.ep-mats { margin-left: auto; font-size: 12px; font-weight: 800; padding: 2px 10px; border-radius: 10px; background: rgba(0,0,0,.25); }
+.ep-mats b { color: #9ff4ff; }
+.ep-stage { flex: none; height: 36vh; min-height: 250px; position: relative; display: flex; justify-content: space-between; padding: 8px; pointer-events: none !important;
+  background: radial-gradient(ellipse at 50% 60%, transparent 40%, rgba(40, 20, 10, 0.35)); }
+.ep-col { display: flex; flex-direction: column; justify-content: space-around; gap: 6px; pointer-events: auto; }
+.ep-slot { --qc: #b8a888; position: relative; width: 74px; height: 74px; padding: 2px; border-radius: 14px; border: 3px solid var(--qc); background: rgba(255, 248, 230, 0.92);
+  box-shadow: 0 3px 0 #5a3418, inset 0 0 14px color-mix(in srgb, var(--qc) 35%, transparent); display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: inherit; }
+.ep-slot svg { width: 42px; height: 42px; }
+.ep-slot:not(.on) svg { opacity: 0.45; }
+.ep-slot span { font-size: 11px; font-weight: 900; color: #4a2a14; white-space: nowrap; max-width: 70px; overflow: hidden; text-overflow: ellipsis; }
+.ep-slot i { position: absolute; right: 2px; top: 2px; font-style: normal; font-size: 11px; font-weight: 900; color: #fff; background: #c06a10; border-radius: 6px; padding: 0 4px; }
+.ep-slot em { position: absolute; left: 3px; top: 3px; font-style: normal; font-size: 9px; font-weight: 800; color: #7a3aa8; }
+.ep-power { position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%); padding: 2px 12px; border-radius: 12px; background: rgba(40, 20, 60, 0.75); border: 2px solid #f2d070; color: #fff3c0; font-size: 12px; font-weight: 800; white-space: nowrap; }
+.ep-power b { color: #ffd060; font-size: 15px; }
+.ep-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; background: #f3e4c4; border-top: 4px solid #8a5428; border-radius: 18px 18px 0 0; }
+.ep-tabs { flex: none; display: flex; gap: 6px; padding: 8px 10px 4px; }
+.ep-tabs button { flex: 1; padding: 6px 0; border-radius: 10px; border: 2px solid #8a5428; background: #fff3d6; font-family: var(--kai); font-size: 16px; font-weight: 900; color: #6a3a18; }
+.ep-tabs button.on { background: #7a3aa8; border-color: #4a2a6a; color: #fff; }
+.ep-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 10px 10px; }
+.ep-foot { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); background: linear-gradient(#8a5428, #6a3a18); }
+.ep-chips { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 6px; }
+.ep-chip { flex: none; padding: 3px 10px; border-radius: 10px; border: 2px solid #c8a878; background: #fffaf0; font-size: 12px; font-weight: 800; color: #6a3a18; }
+.ep-chip.on { background: #f2c14e; border-color: #8a5428; }
+.ep-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.ep-card { --qc: #888; position: relative; display: flex; flex-direction: column; align-items: center; padding: 4px 2px 4px; border-radius: 10px; border: 2.5px solid var(--qc);
+  background: linear-gradient(#fffaf0, #f6e8c8); box-shadow: 0 2px 0 #5a3418; font-family: inherit; }
+.ep-card svg { width: 38px; height: 38px; }
+.ep-cn { font-size: 11px; font-weight: 900; color: var(--qc); filter: brightness(0.75); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ep-cl { font-size: 10px; font-weight: 800; color: #7a5a3a; }
+.ep-worn, .ep-up { position: absolute; top: 2px; right: 3px; font-style: normal; font-size: 9px; font-weight: 900; border-radius: 5px; padding: 0 3px; }
+.ep-worn { background: #7a3aa8; color: #fff; }
+.ep-up { color: #2a9a3a; font-size: 12px; }
+.ep-batch { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 11px; font-weight: 800; color: #8a6a4a; }
+.ep-batch span { margin-right: auto; }
+.ep-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+.ep-row { display: flex; justify-content: space-between; padding: 4px 8px; border-radius: 8px; background: #fffaf0; font-size: 13px; font-weight: 800; color: #5a3418; }
+.ep-row b { color: #b06a10; }
+.ep-tip { margin-top: 8px; font-size: 11px; color: #8a6a4a; font-weight: 700; text-align: center; }
+.ep-legend { margin-top: 6px; padding: 6px 10px; border-radius: 10px; background: linear-gradient(90deg, #ffe8b0, #fff6dc); font-size: 13px; font-weight: 700; color: #6a3a10; }
+.ep-legend b { display: block; color: #d0700a; font-family: var(--kai); font-size: 15px; }
+.ep-set { --sc: #888; margin-bottom: 8px; padding: 8px 10px; border-radius: 12px; background: #fffaf0; border-left: 6px solid var(--sc); }
+.ep-set.mini { margin: 6px 0 0; }
+.ep-set-h { display: flex; justify-content: space-between; align-items: center; }
+.ep-set-h b { font-family: var(--kai); font-size: 17px; color: var(--sc); filter: brightness(0.8); }
+.ep-set-h span { font-size: 13px; font-weight: 900; color: #5a3418; }
+.ep-set-parts { display: flex; flex-wrap: wrap; gap: 3px; margin: 4px 0; }
+.ep-set-parts i { font-style: normal; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 6px; background: #eee2c8; color: #9a8a70; }
+.ep-set-parts i.on { background: var(--sc); color: #fff; }
+.ep-bonus { font-size: 12px; font-weight: 700; color: #a89880; margin-top: 2px; }
+.ep-bonus em { font-style: normal; display: inline-block; width: 34px; font-weight: 900; }
+.ep-bonus.on { color: #2a7a3a; }
+.ep-detail { max-height: calc(100% - 20px); overflow-y: auto; }
+.ep-d-top { display: flex; gap: 8px; align-items: center; }
+.ep-d-top > svg { width: 60px; height: 60px; flex: none; }
+.ep-enh { font-family: sans-serif; font-size: 16px; color: #fff; background: #c06a10; padding: 0 6px; border-radius: 8px; vertical-align: middle; }
+.ep-score { font-size: 12px; font-weight: 800; color: #7a5a3a; }
+.ep-score .up { color: #2a9a3a; } .ep-score .down { color: #c0392b; }
+.ep-main { font-size: 16px; font-weight: 900; color: #3a2414; margin-top: 6px; }
+.ep-main small { font-size: 11px; color: #c06a10; margin-left: 4px; }
+.ep-sub { font-size: 13px; font-weight: 800; color: #3a7ab8; }
+.ep-acts { display: flex; gap: 8px; justify-content: center; align-items: stretch; margin-top: 10px; flex-wrap: wrap; }
+.ep-acts .btn-sub, .ep-acts .btn-main { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.2; }
+.ep-acts small { font-family: sans-serif; font-size: 10px; letter-spacing: 0; font-weight: 700; }
+.ep-acts .btn-main.small { font-size: 16px; padding: 8px 18px; margin-top: 0; }
+.ep-enh-btn:disabled { opacity: 0.5; }
+.ep-msg { text-align: center; font-size: 14px; font-weight: 900; min-height: 20px; margin-top: 4px; }
+.ep-msg.good { color: #2a9a3a; } .ep-msg.bad { color: #c0392b; }
+.ep-msg.show { animation: eppop 0.4s ease-out; }
+@keyframes eppop { from { transform: scale(1.4); } }
+.ep-toast { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); padding: 6px 14px; border-radius: 14px; background: rgba(40, 20, 60, 0.85); border: 2px solid #f2d070; color: #fff3c0; font-weight: 900; opacity: 0; pointer-events: none; white-space: nowrap; }
+.ep-toast.show { animation: toast 2s ease-out; }
+#app.showcase #hud, #app.showcase #screen-start, #app.showcase #settings, #app.showcase #barks, #app.showcase #dmg-layer { visibility: hidden; }
+.ep-mats { font-family: sans-serif; }
+.ep-mats b { font-size: 13px; }
+.ep-head .ep-mats b { font-family: sans-serif; font-size: 13px; -webkit-text-stroke: 0; margin: 0; letter-spacing: 0; }

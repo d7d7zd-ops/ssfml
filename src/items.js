@@ -1,6 +1,6 @@
 // 物品系统：行囊。目前收纳幻境地图，后续可扩展装备、灵石等（kind 区分）。
 const KEY = 'ssfml.items.v1';
-export const BAG_CAP = 120;
+export const BAG_CAP = 240;
 
 export class Inventory {
   constructor() {
