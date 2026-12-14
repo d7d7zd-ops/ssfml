@@ -827,3 +827,9 @@ html, body {
 .xm-boon.whisper b { color: #ffd0e0; } .xm-boon.whisper .good { color: #9ff0b0; } .xm-boon.whisper .bad { color: #ff7a90; }
 .xm-taken { text-align: center; font-size: 12px; font-weight: 700; color: #d8c0f0; }
 .rl-boons { font-size: 12px; color: #7a2aa8; }
+#btn-auto { position: absolute; top: calc(54px + env(safe-area-inset-top)); right: 8px; width: 42px; height: 42px; border-radius: 50%; pointer-events: auto;
+  border: 3px solid #8a5428; background: #fff3d6; color: #6a3a18; box-shadow: 0 3px 0 #5a3418; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; padding: 0; }
+#btn-auto b { font-family: var(--kai); font-size: 13px; }
+#btn-auto small { font-size: 10px; font-weight: 900; }
+#btn-auto.on { background: linear-gradient(#b080e0, #7a3aa8); color: #fff; border-color: #f2d070; animation: autoglow 1.6s ease-in-out infinite alternate; }
+@keyframes autoglow { to { box-shadow: 0 3px 0 #3a1a5a, 0 0 14px #c080ff; } }

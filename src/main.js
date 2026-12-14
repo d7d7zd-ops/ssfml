@@ -18,6 +18,7 @@ import { riftFx, riftChapter, riftLoot, storyDrop, rollMap, mapName, rarityOf, A
 import { BagView, endgameArt } from './endgame.js';
 import { Equipment, rollEquip, storyEquipDrop, riftEquipDrops, itemName, quality } from './equipment.js';
 import { EquipPage } from './equippage.js';
+import { AutoCaster } from './autocast.js';
 import { TowerView, TowerProgress, towerChapter, towerLoot } from './tower.js';
 import { XinmoView, XinmoProgress, xinmoChapter, xinmoLoot, makeMirror, drawBoons, boonCard, JIE } from './xinmo.js';
 import { rollGem, gemName, GEM_LV_COLOR } from './gems.js';
@@ -302,6 +303,29 @@ function updateHold(t) {
   aim.material.opacity = skills.ready() ? 1 : 0.55;
   if (skills.ready()) tryCast(tapPoint);
 }
+// ---------------- 自动施法 ----------------
+const autoCaster = new AutoCaster(skills, monsters);
+let autoMode = false;
+try { autoMode = localStorage.getItem('ssfml.mode') === 'auto'; } catch { /* 忽略 */ }
+const autoBtn = document.getElementById('btn-auto');
+function applyMode(v) {
+  autoMode = v === 'auto';
+  document.querySelectorAll('#seg-mode button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+  autoBtn.classList.toggle('on', autoMode);
+  autoBtn.querySelector('small').textContent = autoMode ? '开' : '关';
+  try { localStorage.setItem('ssfml.mode', v); } catch { /* 忽略 */ }
+}
+document.querySelectorAll('#seg-mode button').forEach((b) => b.addEventListener('click', () => applyMode(b.dataset.v)));
+autoBtn.addEventListener('click', (e) => { e.stopPropagation(); applyMode(autoMode ? 'manual' : 'auto'); });
+applyMode(autoMode ? 'auto' : 'manual');
+function updateAuto(dt) {
+  if (!autoMode || !canAct() || dt <= 0) return;
+  const r = autoCaster.update(dt, { hp: G.hp, maxHp: G.maxHp });
+  if (!r) return;
+  if (skills.current !== r.i) { skills.current = r.i; wheel.select(r.i); }
+  if (tryCast(r.point)) fx.ring(r.point.clone().setY(0.1), { color: ELEMENTS[skills.list[r.i].elem].hex, from: 0.4, to: 1.6, life: 0.3, opacity: 0.7 });
+}
+
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('visibilitychange', () => { if (document.hidden && G.state === 'play') openSettings(); });
@@ -1046,6 +1070,7 @@ function frame() {
     }
     campaign.update(dt);
     updateThunder(dt);
+    updateAuto(dt);
     if (G.comboT > 0) { G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
   }
   if (G.state !== 'title') {
